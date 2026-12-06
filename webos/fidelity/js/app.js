@@ -1,6 +1,6 @@
 !(function () {
   "use strict";
-  var APP_VERSION = "3.1.86";
+  var APP_VERSION = "3.1.102";
   window.APP_VERSION = APP_VERSION;
   /* Iconos vectoriales inline: las fuentes de las TV webOS no incluyen
      glifos ★ ☆ ▶ ⚙ ➕ ni emoji, por eso se dibujan en SVG. */
@@ -619,6 +619,7 @@
         ce && (_a(), X.searchQuery && Pa());
         X.detail && Ca(X.detail);
       })(),
+      renderCatalogFeedback(),
       !0
     );
   }
@@ -815,6 +816,7 @@
           var r = t[n];
           for (var o in e)
             Object.prototype.hasOwnProperty.call(e, o) &&
+              "row" !== o &&
               "" !== e[o] &&
               "—" !== e[o] &&
               null !== e[o] &&
@@ -857,6 +859,7 @@
   function q() {
     if (!f.refreshing) {
       ((f.refreshing = !0), (f.error = null));
+      renderCatalogFeedback();
       var e = {},
         t = 0,
         a = !1;
@@ -866,6 +869,7 @@
             (f.refreshing = !1),
             (f.lastSync = Date.now()),
             O(e),
+            renderCatalogFeedback(),
             a &&
             f.retryTimer &&
             (clearTimeout(f.retryTimer), (f.retryTimer = null)),
@@ -905,11 +909,18 @@
       !1 !== p.refresh
         ? q()
         : t.length || (v.error = "Sin snapshot del portal"));
+    renderCatalogFeedback();
   }
   function R(e, t) {
-    return L(M(), e || "bundled")
-      ? (t && (v.error = t), !0)
-      : ((v.error = t || "No hay catálogo local ni remoto"), !1);
+    var loaded = L(M(), e || "bundled");
+    if (loaded) {
+      if (t) v.error = t;
+      renderCatalogFeedback();
+      return !0;
+    }
+    v.error = t || "No hay catálogo local ni remoto";
+    renderCatalogFeedback();
+    return !1;
   }
   function V() {
     if (p.enabled)
@@ -919,6 +930,7 @@
           "xuper" !== p.mode || b()
             ? e
               ? ((v.loading = !0),
+                renderCatalogFeedback(),
                 _(
                   e,
                   function (e, t) {
@@ -936,6 +948,7 @@
                       var i = e || a || "La API no devolvió películas";
                       R("bundled-fallback", i) || (v.error = i);
                     }
+                    renderCatalogFeedback();
                   },
                   "xuper" === p.mode
                     ? { method: "POST", body: C("catalog") }
@@ -948,6 +961,44 @@
               "Falta la sesión XuperTV (userId, userToken y portalCode)");
         } else R("bundled", null);
       else N();
+    renderCatalogFeedback();
+  }
+  function renderCatalogFeedback() {
+    var box = t("catalog-feedback"),
+      title = t("catalog-feedback-title"),
+      detail = t("catalog-feedback-detail"),
+      mark = box && box.querySelector(".catalog-feedback-mark"),
+      retry = t("catalog-feedback-retry"),
+      loading = !!v.loading || !!f.refreshing,
+      error = String(v.error || f.error || "").replace(/^\s+|\s+$/g, ""),
+      show = loading || !!error || !l.length;
+    if (!box || !title || !detail || !retry) return;
+    if (!show) {
+      box.classList.remove("is-visible");
+      box.setAttribute("aria-busy", "false");
+      return;
+    }
+    box.classList.add("is-visible");
+    box.setAttribute("aria-busy", loading ? "true" : "false");
+    mark && mark.classList.toggle("is-loading", loading);
+    mark && mark.classList.toggle("is-error", !loading && !!error);
+    mark && mark.classList.toggle("is-empty", !loading && !error);
+    title.textContent = loading
+      ? "Cargando catálogo…"
+      : error
+        ? "No se pudo cargar el catálogo"
+        : "El catálogo está vacío";
+    detail.textContent = loading
+      ? "Estamos conectando con el catálogo. Puede tardar más de lo esperado."
+      : error || "No hay títulos disponibles en este momento.";
+    retry.style.display = loading ? "none" : "inline-flex";
+    if (!retry._catalogWired) {
+      retry._activate = function () {
+        if (!v.loading) V();
+      };
+      retry.addEventListener("click", retry._activate);
+      retry._catalogWired = !0;
+    }
   }
   function H(e, t) {
     var a = e && e._seriesGroup ? e.id : null,
@@ -1080,7 +1131,7 @@
     z = [
       { label: "TV", page: 0, icon: "tv" },
       { label: "DESTACADOS", page: 1, icon: "thumb" },
-      { label: "PELICULA", page: 2, icon: "film" },
+      { label: "PELÍCULA", page: 2, icon: "film" },
       { label: "SERIES", page: 3, icon: "strip" },
       { label: "KIDS", page: 4, icon: "kids" },
       { label: "ANIME", page: 5, icon: "anime" },
@@ -1110,6 +1161,12 @@
         id: "share",
         label: "Compartir APP",
         desc: "Instálala en otra TV",
+        group: "Aplicación",
+      },
+      {
+        id: "telegram",
+        label: "Canal oficial de Telegram",
+        desc: "Comunidad y avisos de XuperTV",
         group: "Aplicación",
       },
       {
@@ -1170,6 +1227,8 @@
         '<svg viewBox="0 0 32 32"><path d="M6 4h15l5 5v19H6z"/><path d="M20 4v6h6M10 16h12M10 21h8"/></svg>',
       about:
         '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><path d="M16 14v8M16 10h.1"/></svg>',
+      telegram:
+        '<svg viewBox="0 0 32 32"><path d="M27 6L3 15l7 2.5L22 9l-9 10.5L13 27l4-5 6 3z"/></svg>',
     },
     X = {
       screen: "welcome",
@@ -1204,7 +1263,10 @@
       searchFocus: null,
       playback: {
         streamMode: "normal",
-        screen: 0,
+        /* 1 = "Normal" (contain): muestra la película completa sin recortar.
+           El valor 0 ("Pantalla completa"/cover) ampliaba los títulos con
+           relación de aspecto más ancha que 16:9. */
+        screen: 1,
         audio: 0,
         subLang: 0,
         size: 0,
@@ -1285,6 +1347,38 @@
       a
     );
   }
+  /* --- Canal recordado y canales recientes -------------------------------
+     Q se persiste en localStorage ("xuper_local_profile_v1"). Guardamos la
+     clave del canal que el espectador está viendo para reabrir la lista en
+     esa posición y para ofrecer los últimos 5 como acceso rápido. */
+  var liveChannelRestored = !1;
+  function rememberLiveChannel() {
+    try {
+      var ch = F[X.channel],
+        key = ch ? liveChannelKey(ch) : "",
+        i;
+      if (!key) return;
+      Q.liveChannel = key;
+      var recent = Q.recentChannels || [];
+      for (i = recent.length - 1; i >= 0; i--)
+        if (recent[i] === key) recent.splice(i, 1);
+      recent.unshift(key);
+      if (recent.length > 5) recent.length = 5;
+      Q.recentChannels = recent;
+      K($, Q);
+    } catch (e) { }
+  }
+  function restoreLiveChannel() {
+    var key = Q && Q.liveChannel,
+      i;
+    if (!key) return !1;
+    for (i = 0; i < F.length; i++)
+      if (liveChannelKey(F[i]) === key) {
+        X.channel = i;
+        return !0;
+      }
+    return !1;
+  }
   !(function () {
     var e = J(G, null);
     if (e)
@@ -1316,6 +1410,18 @@
       if (!localStorage.getItem("xuper_subtitle_pref_v2")) {
         X.playback.subtitle = !1;
         localStorage.setItem("xuper_subtitle_pref_v2", "1");
+        K(G, X.playback);
+      }
+    } catch (e) { }
+    /* Migración: el formato de pantalla guardado por defecto era "Pantalla
+       completa" (cover), que recortaba las películas con relación de aspecto
+       más ancha que 16:9. Se pasa una sola vez a "Normal" (contain) para
+       mostrarlas completas; el espectador puede cambiarlo de nuevo cuando
+       quiera y esa elección se respeta. */
+    try {
+      if (!localStorage.getItem("xuper_aspect_contain_v1")) {
+        X.playback.screen = 1;
+        localStorage.setItem("xuper_aspect_contain_v1", "1");
         K(G, X.playback);
       }
     } catch (e) { }
@@ -1355,6 +1461,7 @@
     Ce,
     we,
     Se,
+    recentHost,
     xe,
     Te,
     _e,
@@ -1408,8 +1515,6 @@
       }
     }
     if (Ht) return !!n(e, "#dialog-addons");
-    if (X.episodeBrowserOpen) return !!n(e, "#player-episodes");
-    if (X.categoryPickerOpen) return !!n(e, "#player-categories");
     if (catalogFilterDialog) return !!n(e, ".catalog-filter-dialog");
     if (liveFavoritePrompt) return !!n(e, ".pc-favorite-confirm");
     if (ji) return !!n(e, "#dialog-playsettings");
@@ -1443,8 +1548,6 @@
       else if (Ut) root = t("dialog-update");
       else if (zi) root = t("player-playsetting-view");
       else if (xa) root = xa;
-      else if (X.episodeBrowserOpen) root = t("player-episodes");
-      else if (X.categoryPickerOpen) root = t("player-categories");
     }
     if ("detail" === X.screen && !root) root = t("screen-detail");
     else if ("search" === X.screen && !root) root = t("screen-search");
@@ -1464,6 +1567,7 @@
       addN(document.querySelectorAll("#home-notify .focusable"));
       if (curPage) addN(curPage.querySelectorAll(".focusable"));
       addN(document.querySelectorAll(".live-fast .focusable"));
+      addN(document.querySelectorAll("#catalog-feedback .focusable"));
       return tList;
     }
     root = root || document;
@@ -2681,6 +2785,9 @@
       var r = t("screen-home");
       r && r.classList.add("is-rail-open");
     } catch (e) { }
+    /* Aviso de bienvenida con el canal oficial de Telegram: una sola vez por
+       televisor, cuando la app ya está en Home. */
+    setTimeout(maybeShowTelegramNotice, 1800);
   }
   function baseSeriesTitle(t) {
     if (!t) return "";
@@ -2692,7 +2799,7 @@
     s = s.replace(/[^a-z0-9]+/g, " ").trim();
     return s;
   }
-  function selectHeroItems(items, count) {
+  function selectHeroItems(items, count, opts) {
     count = count || 6;
     if (!items || !items.length) return [];
     var valid = [];
@@ -2704,25 +2811,43 @@
     }
     if (!valid.length) valid = items.slice();
 
+    /* El banner sigue la curaduría del portal, pero no cualquier fila: la
+       fila 0 de hoy es "Ciudad de los villanos", una colección temática con
+       títulos viejos (Venom 2018, Guasón 2019, Cruella 2021). Los estrenos
+       reales del portal viven en la fila "2026 Peliculas teatrales". Por eso
+       se busca primero la fila de estrenos/novedades del año y solo si no
+       hay se usa la fila 0. Sigue siendo orden del portal: cuando el portal
+       reordene esa fila, el banner rota solo. */
     var row0 = (valid[0] && valid[0].row) ? String(valid[0].row).toLowerCase() : "";
+    var heroRow = row0;
+    var rowOrder = [];
+    for (var ri = 0; ri < valid.length; ri++) {
+      var rname = String(valid[ri].row || "").trim().toLowerCase();
+      if (rname && rowOrder.indexOf(rname) === -1) rowOrder.push(rname);
+    }
+    /* En series y películas la fila de estrenos del portal es la correcta.
+       En infantil y anime no: la fila "2026" del portal trae títulos que no
+       son de esa sección (un especial de Navidad, canciones infantiles), así
+       que esas dos secciones se quedan con su propia fila curada. */
+    var preferNew = !(opts && opts.preferNewReleases === false);
+    if (preferNew)
+      for (var rh = 0; rh < rowOrder.length; rh++) {
+        if (/estreno|teatral|cartelera|novedad|^2026$|^2025$/.test(rowOrder[rh])) {
+          heroRow = rowOrder[rh];
+          break;
+        }
+      }
 
-    var scored = [];
+    var curated = [];
+    var others = [];
     for (var j = 0; j < valid.length; j++) {
       var itm = valid[j];
       var row = String(itm.row || "").toLowerCase();
-      var titleLower = String(itm.title || itm.name || itm.alias || "").toLowerCase();
+      if (heroRow && row === heroRow) {
+        curated.push(itm);
+        continue;
+      }
       var pScore = 0;
-
-      /* Prioridad 1: Curaduría oficial de XuperTV. La primera fila (row 0)
-         entregada por getNextColumns es la fila destacada curada por el portal. */
-      if (row0 && row === row0) pScore += 1000;
-
-      /* Prioridad 2: Títulos destacados de alto interés / estrenos virales recientes (ej. La Odisea) */
-      if (titleLower.indexOf("odisea") !== -1) pScore += 1050;
-      if (titleLower.indexOf("contra el huracan") !== -1 || titleLower.indexOf("contra el huracán") !== -1) pScore += 1020;
-      if (titleLower.indexOf("palomas negras") !== -1) pScore += 1020;
-      if (titleLower.indexOf("sacrificio") !== -1 && titleLower.indexOf("elegidos") !== -1) pScore += 1010;
-
       if (/top|clasificad/i.test(row)) pScore += 140;
       if (/estreno|teatral|cartelera|novedad/i.test(row)) pScore += 120;
       if (/2026/.test(row) || "2026" === String(itm.year)) pScore += 90;
@@ -2732,18 +2857,23 @@
       pScore += numScore * 6;
       var y = parseInt(itm.year, 10) || 0;
       if (y > 2000) pScore += (y - 2000) * 2;
-      scored.push({ item: itm, score: pScore });
+      others.push({ item: itm, score: pScore });
     }
 
-    scored.sort(function (a, b) {
+    others.sort(function (a, b) {
       return b.score - a.score;
     });
 
-    // Deduplicate scored items by base title, keeping only the most popular (highest scored)
+    /* Primero la fila curada en el orden del portal; después el resto por
+       puntaje, para completar el pool de rotación cuando hace falta. */
+    var ordered = curated.slice();
+    for (var oi = 0; oi < others.length; oi++) ordered.push(others[oi].item);
+
+    // Deduplicate by base title, keeping the first (curated) occurrence
     var pool = [];
     var seenBaseInPool = {};
-    for (var k = 0; k < scored.length; k++) {
-      var candItem = scored[k].item;
+    for (var k = 0; k < ordered.length; k++) {
+      var candItem = ordered[k];
       var bTitle = baseSeriesTitle(candItem.title || candItem.name || candItem.alias);
       if (bTitle && !seenBaseInPool[bTitle]) {
         seenBaseInPool[bTitle] = !0;
@@ -3023,7 +3153,7 @@
     },
     function (e) {
       var t = ha("infantil"),
-        heroPool = selectHeroItems(t, 10),
+        heroPool = selectHeroItems(t, 10, { preferNewReleases: false }),
         a = heroPool.slice(0, 6),
         i = !(!a[0] || !a[0]._portal);
       fa(e, a, { titles: i, dots: i ? 3 : 2, shade: i, pool: heroPool });
@@ -3041,7 +3171,7 @@
     },
     function (e) {
       var t = ha("anime"),
-        heroPool = selectHeroItems(t, 10),
+        heroPool = selectHeroItems(t, 10, { preferNewReleases: false }),
         a = heroPool.slice(0, 6),
         i = !(!a[0] || !a[0]._portal);
       fa(e, a, { titles: i, dots: i ? 3 : 2, shade: i, pool: heroPool });
@@ -3443,10 +3573,10 @@
               var pImg = pImgs[pIdx];
               var card = pImg.parentElement;
               var pLeft = (card && card.offsetLeft) || 0;
-              // Comprobación horizontal rápida
-              if (pLeft + 264 >= rScroll - 80 && pLeft <= rScroll + tWin + 120) {
+              // Comprobación horizontal con prefetch de dos pantallas
+              if (shouldPrefetchRailImage(pLeft, rScroll, tWin)) {
                 loadImg(pImg);
-              } else if (pLeft + 264 < rScroll - 400 || pLeft > rScroll + tWin + 500) {
+              } else if (shouldEvictRailImage(pLeft, rScroll, tWin)) {
                 evictImg(pImg);
               }
             }
@@ -3502,6 +3632,44 @@
     }
     return !1;
   }
+  /* Los rieles muestran hasta 10 tarjetas (MAX_RAIL). El recorte horizontal
+     original cargaba solo una pantalla, así que la mitad derecha de la fila
+     se veía con el mismo placeholder genérico. Se prefetchan dos pantallas
+     (la fila completa) y se conserva el desalojo en los rieles lejanos para
+     no perder la protección de memoria de las TVs antiguas. */
+  function railImageWindow(viewportWidth) {
+    var width = viewportWidth > 0 ? viewportWidth : 1280;
+    return width * 2 + 200;
+  }
+  function shouldPrefetchRailImage(cardLeft, railScroll, viewportWidth) {
+    var left = cardLeft || 0;
+    var scroll = railScroll || 0;
+    return (
+      left + 264 >= scroll - 80 &&
+      left <= scroll + railImageWindow(viewportWidth)
+    );
+  }
+  function shouldEvictRailImage(cardLeft, railScroll, viewportWidth) {
+    var left = cardLeft || 0;
+    var scroll = railScroll || 0;
+    return (
+      left + 264 < scroll - 400 ||
+      left > scroll + railImageWindow(viewportWidth) + 400
+    );
+  }
+  function addGoldPosterFallback(card, item) {
+    if (!card || card.querySelector(".p-fallback")) return;
+    var title = String(
+      (item && (item.title || item.name || item.alias)) || "Contenido"
+    );
+    card.classList.add("is-no-poster");
+    card.setAttribute("aria-label", title);
+    var fallback = e("div", "p-fallback");
+    fallback.appendChild(e("div", "p-shade"));
+    fallback.appendChild(e("div", "p-fallback-label", "Imagen no disponible"));
+    fallback.appendChild(e("div", "p-title", title));
+    card.appendChild(fallback);
+  }
   function xt(t, a, n, r, o, s) {
     var l = e(
       "div",
@@ -3509,7 +3677,8 @@
       ((s = s || {}).gold ? " gold" : "") +
       (s.type3 ? " type3" : "")
     );
-    if ((i(l, a, n, r, o), t.poster)) {
+    i(l, a, n, r, o);
+    if (t && t.poster) {
       var d = e("img", "p-img");
       (d.setAttribute("data-poster-src", t.poster),
         (d.onerror = function () {
@@ -3523,9 +3692,14 @@
               void (this.src = this.src.replace("https://", "http://"))
             );
           this.style.display = "none";
-          if (l) l.classList.add("is-img-error");
+          if (l) {
+            l.classList.add("is-img-error");
+            s.gold && addGoldPosterFallback(l, t);
+          }
         }),
         l.appendChild(d));
+    } else if (s.gold) {
+      addGoldPosterFallback(l, t);
     }
     return (
       s.gold ||
@@ -4189,6 +4363,9 @@
                 var isFirstPage = 1 === n,
                   isLastPage = !(s && s.hasMore && l.length);
                 ((Et = !0),
+                  !liveChannelRestored &&
+                  restoreLiveChannel() &&
+                  (liveChannelRestored = !0),
                   X.channel >= F.length && (X.channel = 0),
                   (isFirstPage || isLastPage) &&
                   (Qt(liveFavoritesOnly),
@@ -4691,6 +4868,67 @@
         }
       }
     }
+  }
+  /* Aviso de bienvenida con el canal oficial de Telegram. Muchos usuarios
+     instalan la app desde revendedores y no conocen el canal real; se muestra
+     una sola vez por televisor y queda accesible desde Ajustes. */
+  var TELEGRAM_SEEN_KEY = "xuper_telegram_notice_v1",
+    telegramNoticeTries = 0;
+  function telegramIsSeen() {
+    try {
+      return !!localStorage.getItem(TELEGRAM_SEEN_KEY);
+    } catch (e) {
+      return false;
+    }
+  }
+  function telegramMarkSeen() {
+    try {
+      localStorage.setItem(TELEGRAM_SEEN_KEY, "1");
+    } catch (e) { }
+  }
+  function openTelegramDialog() {
+    var el = t("dialog-telegram");
+    if (!el || !window.DialogManager) return;
+    if (window.DialogManager.isOpen("telegramDialog")) return;
+    /* En un televisor no hay un navegador fiable donde abrir el enlace: el QR
+       es el único camino real, así que el diálogo solo tiene "Entendido" y una
+       X arriba a la derecha. La X va primero en el orden de foco para que un
+       simple OK cierre el aviso aunque el botón grande no se vea. */
+    var closeBtn = el.querySelector("#tg-btn-close"),
+      xBtn = el.querySelector("#tg-btn-x"),
+      closeDialog = function () {
+        window.DialogManager.close("telegramDialog");
+      };
+    if (closeBtn) {
+      closeBtn._activate = closeDialog;
+      closeBtn.onclick = closeDialog;
+    }
+    if (xBtn) {
+      xBtn._activate = closeDialog;
+      xBtn.onclick = closeDialog;
+    }
+    window.DialogManager.open("telegramDialog", el, {
+      returnFocus: X.focus,
+      initialFocus: xBtn || closeBtn,
+      fallbackFocus: function () {
+        return X.focus || firstFocusable();
+      },
+      onClose: telegramMarkSeen,
+    });
+  }
+  function maybeShowTelegramNotice() {
+    if (telegramIsSeen()) return;
+    if ("home" !== X.screen) return;
+    /* Si el diálogo de actualización u otro modal está abierto, se reintenta
+       más tarde: nunca se pisa un aviso en curso. */
+    if (window.DialogManager && window.DialogManager.isOpen()) {
+      if (telegramNoticeTries < 3) {
+        telegramNoticeTries++;
+        setTimeout(maybeShowTelegramNotice, 6000);
+      }
+      return;
+    }
+    openTelegramDialog();
   }
   var ta = [
     "https://raw.githubusercontent.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/main/version.json",
@@ -5219,6 +5457,28 @@
       o.appendChild(e("span", "bento-dot" + (s === r ? " is-active" : "")));
     return o;
   }
+  /* El banner rotaba con el mismo pool que alimenta las seis tarjetas
+     visibles: el "carrusel" pasaba justo los títulos que ya estaban en
+     pantalla y hasta podía mostrar el mismo título en las dos tarjetas
+     grandes a la vez. La rotación usa solo títulos que no están en la grilla. */
+  function unseenHeroRotation(pool, shownItems) {
+    var shown = {};
+    var i;
+    var list = shownItems || [];
+    for (i = 0; i < list.length; i++) {
+      var shownItem = list[i];
+      if (shownItem && shownItem.id) shown[String(shownItem.id)] = !0;
+    }
+    var out = [];
+    var candidates = pool || [];
+    for (i = 0; i < candidates.length; i++) {
+      var candidate = candidates[i];
+      if (!candidate || !candidate.id) continue;
+      if (shown[String(candidate.id)]) continue;
+      out.push(candidate);
+    }
+    return out;
+  }
   function fa(e, t, a) {
     a = a || {};
     var i = t.length ? t : l;
@@ -5250,6 +5510,12 @@
       // Auto-rotación del carrusel bento (dots + tarjeta principal 01)
       if (a.dots && a.dots > 1 && firstCard) {
         var pool = a.pool && a.pool.length >= a.dots ? a.pool : i;
+        var rotatePool = unseenHeroRotation(pool, i);
+        if (rotatePool.length < 2) {
+          // Sin títulos nuevos que rotar, el banner queda fijo y sin dots.
+          if (dotsContainer) dotsContainer.style.display = "none";
+          return;
+        }
         var dotElements = dotsContainer ? dotsContainer.querySelectorAll(".bento-dot") : [];
         var currentDotIndex = 0;
         var rotateTimer = setInterval(function () {
@@ -5263,7 +5529,7 @@
             dotElements[d].classList.toggle("is-active", d === currentDotIndex);
           }
           // Cambiar item de la primera tarjeta
-          var nextItem = pool[currentDotIndex % pool.length];
+          var nextItem = rotatePool[currentDotIndex % rotatePool.length];
           if (nextItem) {
             firstCard._item = nextItem;
             firstCard._activate = function () { ba(nextItem); };
@@ -5307,9 +5573,15 @@
     );
   }
   var ANIME_TITLE_REGEX = /naruto|boruto|shippuden|dragon ball|one piece|bleach|shingeki|titan|kimetsu|demon slayer|jujutsu|kaisen|hero academia|boku no hero|death note|hunter x hunter|chainsaw|evangelion|evangerion|spy x family|solo leveling|frieren|dan da dan|dandadan|kaiju|pokemon|digimon|sailor moon|inuyasha|haikyuu|sword art|slime|doraemon|saint seiya|seinto seiya|caballeros del zodiaco|yu-gi-oh|fullmetal|kaguya|fairy tail|black clover|tokyo ghoul|tokyo revengers|re:zero|dr. stone|vinland|helluva|hasbin|gurren|kusuriya|kuroshitsuji|ao no hako|tensei|sasaki|hyouken|hotel inhumans|tsuihou|link click|overgeared|youjo senk|smiling friends|dinosaucers|jayce|centurions|gen: lock|shin seiki/i;
+  /* El portal clasifica como anime a películas familiares que no lo son
+     (Mickey, un especial de Navidad, caricaturas infantiles) dentro de su
+     propia fila "Película de Anime". Estas se descartan del anime y quedan
+     en Infantil, que es donde corresponden. */
+  var NON_ANIME_TITLE_REGEX = /mickey|dasher|duggee|curious george|incredibles|tinker bell|hermanastras|gungo/i;
   function isAnimeItem(item) {
     if (!item) return false;
     var title = o(item.title || item.alias || "");
+    if (NON_ANIME_TITLE_REGEX.test(title)) return false;
     if (
       title.indexOf("sirenita") !== -1 ||
       title.indexOf("spider-man") !== -1 ||
@@ -5768,15 +6040,8 @@
         bufSec = Math.max(0, end - cur);
       }
 
-      var dropped = 0;
-      if (xe) {
-        if (typeof xe.webkitDroppedFrameCount === "number") {
-          dropped = xe.webkitDroppedFrameCount;
-        } else if (xe.getVideoPlaybackQuality) {
-          var q = xe.getVideoPlaybackQuality();
-          dropped = (q && q.droppedVideoFrames) || 0;
-        }
-      }
+      var dropped = xDroppedFrames();
+      if (dropped < 0) dropped = 0;
 
       var res = (xe && xe.videoWidth && xe.videoHeight)
         ? (xe.videoWidth + "x" + xe.videoHeight)
@@ -6324,6 +6589,20 @@
         g[C].push(b);
       }
     }
+    /* El portal publica una fila "2026" (se muestra como "Novedades 2026"),
+       pero el home se llenaba antes con filas editoriales y la cortaba el
+       tope de rieles, así que nunca se dibujaba. Se adelanta para que siempre
+       entre, sin quitar ninguna fila que ya se veía. */
+    var yearRows = [];
+    var otherRows = [];
+    for (var yi = 0; yi < y.length; yi++) {
+      if (/^2026$/i.test(String(y[yi]).trim()) || /novedad/i.test(String(y[yi]))) yearRows.push(y[yi]);
+      else otherRows.push(y[yi]);
+    }
+    if (yearRows.length && otherRows.length > 3) {
+      y = otherRows.slice(0, 3).concat(yearRows, otherRows.slice(3));
+    }
+
     var w = {
       "2026 Peliculas teatrales": "Estrenos en cartelera",
       2026: "Novedades 2026",
@@ -6413,7 +6692,7 @@
       u = ga(e, popItems, u, i.popularTitle, sectionInfoFor(i.popularTitle, ""), sectionCtx, i.popularTitle);
     }
 
-    var maxRails = 12;
+    var maxRails = 13;
     var railsCount = 0;
     var fallbackList = [];
     for (s = 0; s < y.length && railsCount < maxRails; s++) {
@@ -6448,7 +6727,7 @@
   }
   function ba(e) {
     if (
-      ((X.resumePosition = 0),
+      (setResumePosition(0, null),
         (X.detail = e),
         (X.detailReturn = { screen: X.screen, focus: X.focus }),
         (X.detailRange = 0),
@@ -8064,6 +8343,12 @@
         (l._index = r),
         (l._activate = (function (e) {
           return function () {
+            /* El canal de Telegram abre el aviso con el QR en vez de un panel
+               lateral, así el enlace queda a mano cuando lo necesiten. */
+            if ("telegram" === j[e].id) {
+              openTelegramDialog();
+              return;
+            }
             Ua(e, !0);
           };
         })(r)),
@@ -8928,6 +9213,7 @@
             ? ((X.playback.streamMode =
               1 === this._index ? "smooth" : "normal"),
               (Cn = {}),
+              xSaveStreamModes(),
               X.playerItem && xn(X.playerItem))
             : "quality" === this._group
               ? (X.playback.quality = 1 === this._index ? "1080" : 2 === this._index ? "720" : "auto")
@@ -9820,7 +10106,9 @@
       }
     }
     if (t && e && String(t.id) === String(e.id)) {
-      X.resumePosition = Math.max(0, Number(t.position) || 0);
+      setResumePosition(Math.max(0, Number(t.position) || 0), {
+        id: t.episodeId,
+      });
       if (!(t.episodeId && e.episodes)) return;
       for (var a = 0; a < e.episodes.length; a++)
         if (String(e.episodes[a].id) === t.episodeId)
@@ -9959,8 +10247,52 @@
       ? X.detail || null
       : X.playerItem || X.detail || null;
   }
-  var Cn = {},
-    wn = "";
+  /* Elección de modo por título (Fluido/Normal). Antes vivía solo en memoria:
+     al reiniciar la app se perdía y volvía la política global (Fluido forzado
+     en TVs legacy), que es lo que hacía que "siempre se active Modo Fluido".
+     Ahora se guarda en localStorage para que respete lo que eligió el
+     espectador en cada serie o película. */
+  var STREAM_MODES_KEY = "xuper_stream_modes_v1",
+    Cn = (function () {
+      try {
+        var raw = localStorage.getItem("xuper_stream_modes_v1");
+        var obj = raw ? JSON.parse(raw) : {};
+        return obj && "object" == typeof obj ? obj : {};
+      } catch (e) {
+        return {};
+      }
+    })();
+  function xSaveStreamModes() {
+    try {
+      var keys = Object.keys(Cn);
+      /* Poda para no crecer sin límite: si supera 500 títulos, conserva los
+         últimos 250 (los más recientes del catálogo en uso). */
+      if (keys.length > 500) {
+        var keep = {};
+        for (var i = keys.length - 250; i < keys.length; i++)
+          keep[keys[i]] = Cn[keys[i]];
+        Cn = keep;
+      }
+      localStorage.setItem(STREAM_MODES_KEY, JSON.stringify(Cn));
+    } catch (e) { }
+  }
+  /* Aplica un modo a un título, lo recuerda y rearma los rescates automáticos. */
+  function setTitleMode(item, smooth) {
+    X.streamMode = smooth ? "smooth" : "normal";
+    xRememberTitleMode(item, smooth);
+    smoothFallbackKey = "";
+    xrKey = "";
+    xr = !1;
+  }
+  /* Sólo recuerda el modo de un título (para rescates automáticos que no deben
+     tocar los guardas anti-bucle). */
+  function xRememberTitleMode(item, smooth) {
+    var key = Sn(item);
+    if (!key) return;
+    Cn[key] = !!smooth;
+    xSaveStreamModes();
+  }
+  var wn = "";
   function Sn(e) {
     if (!e) return "";
     if (x(e))
@@ -9979,11 +10311,7 @@
         "smooth" === X.playback.streamMode ? "smooth" : "normal");
   }
   function Tn(e, t) {
-    var a = Sn(e);
-    /* Un cambio de modo hecho por el espectador reabre la puerta al rescate
-       automático y al vigilante de arranque. */
-    ((smoothFallbackKey = ""), (xrKey = ""), (xr = !1),
-      (X.streamMode = t ? "smooth" : "normal"), a && (Cn[a] = !!t));
+    setTitleMode(e, t);
   }
   function _n() {
     ((wn = ""),
@@ -10681,7 +11009,7 @@
         (X.playerEpisode = t),
         (X.detailEpisode = t),
         (X.playerSeasonIndex = X.detailSeason || 0),
-        (X.resumePosition = 0),
+        setResumePosition(0, null),
         Ce && we && ao(),
         Jn(e),
         X.episodeSwitchTimer && clearTimeout(X.episodeSwitchTimer),
@@ -10728,89 +11056,175 @@
       ke &&
       (ke.classList.remove("is-active"), (ke.style.backgroundImage = "")));
   }
-  var autoNextKey = "";
+  var autoNextKey = "",
+    autoNextAt = 0;
+  /* Guardián de fin de capítulo. El portal puede informar una duración
+     distinta de la del archivo real (redondeada, de la serie completa o en
+     milisegundos) y, al compararla con la posición, el "ended" legítimo
+     parecía un corte de CDN: se reconectaba el mismo capítulo una y otra vez
+     y el espectador tenía que pasar de capítulo a mano. Ahora un "ended" más
+     allá de los primeros segundos es el final: solo se reconecta el capítulo
+     cuando termina en los primeros 60 s (señal cortada al arrancar) y como
+     máximo una vez por capítulo. */
+  var prematureEndKey = "";
+  /* Dueño de X.resumePosition: solo se reanuda si la posición guardada
+     pertenece al mismo capítulo que se está abriendo. Sin este dueño, la
+     variable de sesión sobrevivía al cambio de episodio y el capítulo nuevo
+     arrancaba en la posición del anterior. */
+  var resumePositionEpisodeTag = "";
+  function episodeResumeTag(ep) {
+    if (ep && ep.id != null && ep.id !== "") return String(ep.id);
+    if (ep && ep.number != null && ep.number !== "") return "n" + String(ep.number);
+    return "";
+  }
+  function setResumePosition(pos, ep) {
+    X.resumePosition = pos;
+    resumePositionEpisodeTag = episodeResumeTag(ep);
+  }
+  /* Una posición guardada solo es válida si no tiene dueño (películas) o si
+     su dueño coincide con el capítulo actual. */
+  function resumeOwnedBy(ep) {
+    return (
+      !resumePositionEpisodeTag ||
+      resumePositionEpisodeTag === episodeResumeTag(ep)
+    );
+  }
+  /* Si el capítulo que se abre no es el dueño de la posición guardada, se
+     descarta antes de reproducir. */
+  function resetResumeForEpisode(ep) {
+    if (resumePositionEpisodeTag !== episodeResumeTag(ep)) {
+      setResumePosition(0, null);
+    }
+  }
+  function sameEpisode(a, b) {
+    if (!a) return true;
+    if (!b) return false;
+    if (a.id != null && b.id != null && String(a.id) === String(b.id)) return true;
+    if (a.number != null && b.number != null && String(a.number) === String(b.number))
+      return true;
+    return false;
+  }
   function Qn() {
     var e = X.playerItem;
-    if (e && x(e) && "player" === X.screen) {
-      /* Protección 1: No cambiar de capítulo si el video no terminó de verdad.
-         Si el CDN o relay se desconectó a mitad del capítulo, el navegador dispara 'ended'
-         porque se cerró la conexión HTTP. En ese caso NO se debe cambiar de capítulo,
-         sino reconectar la emisión en el segundo actual. */
-      var cur = 0,
-        dur = Hr();
-      if (xe) {
-        cur = br ? Cr + (xe.currentTime || 0) : xe.currentTime || 0;
-      }
-      if (dur > 60 && cur < Math.min(dur * 0.95, dur - 30)) {
-        console.warn(
-          "[vod] onended prematuro a los " +
-            Math.round(cur) +
-            "s de " +
-            Math.round(dur) +
-            "s. Reconectando capítulo actual..."
-        );
-        if (cur > 3) {
-          X.resumePosition = Math.floor(cur);
-        }
-        jr("Reconectando vídeo…");
-        sr();
-        return;
-      }
-      var t =
-        String(e.id || "") + "|" + String((X.playerEpisode && X.playerEpisode.id) || "");
-      if (t && t === autoNextKey) {
-        console.warn("[vod] Bloqueado salto repetido para capítulo " + t);
-        return;
-      }
-      autoNextKey = t;
-      for (
-        var a = (function (e) {
-          var t = Vn(e),
-            a = t[X.playerSeasonIndex] || t[0];
-          return a
-            ? a.id === (e.seasonId || e.id) && e.episodes && e.episodes.length
-              ? e.episodes
-              : a._episodes || []
-            : [];
-        })(e),
-        i = X.playerEpisode,
-        n = -1,
-        r = 0;
-        r < a.length;
-        r++
-      )
-        if (i && (a[r].id === i.id || a[r].number === i.number)) {
-          n = r;
-          break;
-        }
-      if (!(n < 0))
-        if (
-          (showLoadingBackdrop(e, "El siguiente capítulo se está<br>cargando..."),
-            n + 1 < a.length)
-        )
-          $n(e, a[n + 1]);
-        else {
-          var o = Vn(e),
-            s = (X.playerSeasonIndex || 0) + 1,
-            l = o[s];
-          if (l) {
-            var d = i;
-            Hn(e, l, function (t) {
-              X.playerItem === e &&
-                X.playerEpisode === d &&
-                "player" === X.screen &&
-                (t && t.length
-                  ? ((X.detailSeason = s),
-                    (X.playerSeasonIndex = s),
-                    (e.seasonId = l.id || e.seasonId),
-                    (e.episodes = t),
-                    (l._episodes = t),
-                    $n(e, t[0]))
-                  : Gn());
-            });
-          } else Gn();
-        }
+    if (!e || !x(e) || "player" !== X.screen) return;
+    var cur = 0;
+    if (xe) cur = br ? Cr + (xe.currentTime || 0) : xe.currentTime || 0;
+    /* La clave incluye el número cuando el episodio llega sin id: si solo se
+       usara el id, todos los capítulos de la serie compartirían la misma
+       clave y el anti-rebote los trataría como un "ended" duplicado. */
+    var currentEpisode = X.playerEpisode,
+      episodeTag = "";
+    if (currentEpisode) {
+      if (currentEpisode.id != null && currentEpisode.id !== "")
+        episodeTag = String(currentEpisode.id);
+      else if (currentEpisode.number != null)
+        episodeTag = "n" + String(currentEpisode.number);
     }
+    var episodeKey = String(e.id || "") + "|" + episodeTag;
+    /* Un "ended" en los primeros segundos es una conexión cortada, no el
+       final. Se reintenta una sola vez; nunca se repite el capítulo entero. */
+    if (cur > 0 && cur < 60 && prematureEndKey !== episodeKey) {
+      prematureEndKey = episodeKey;
+      setResumePosition(Math.floor(cur), X.playerEpisode);
+      console.warn(
+        "[vod] onended prematuro a los " +
+          Math.round(cur) +
+          "s. Reconectando capítulo actual..."
+      );
+      jr("Reconectando vídeo…");
+      sr();
+      return;
+    }
+    /* Un "ended" duplicado del mismo capítulo no debe dejar la serie trabada.
+       Se ignora solo durante 90 s; después se vuelve a intentar el avance. */
+    if (
+      episodeKey &&
+      episodeKey === autoNextKey &&
+      Date.now() - autoNextAt < 9e4
+    ) {
+      console.warn("[vod] Bloqueado salto repetido para capítulo " + episodeKey);
+      jr("No se pudo avanzar al siguiente capítulo");
+      return;
+    }
+    /* Si el capítulo actual no aparece en la lista (ids que llegan como
+       número en un payload y como texto en otro), el auto-avance se quedaba
+       en silencio. Se compara como texto con guarda de undefined y se
+       avisa al espectador si de verdad no hay forma de ubicarlo. */
+    var list = (function (e) {
+      var t = Vn(e),
+        a = t[X.playerSeasonIndex] || t[0];
+      return a
+        ? a.id === (e.seasonId || e.id) && e.episodes && e.episodes.length
+          ? e.episodes
+          : a._episodes || []
+        : [];
+    })(e);
+    if (!list.length && e.episodes && e.episodes.length) list = e.episodes;
+    var current = X.playerEpisode,
+      index = -1,
+      r = 0;
+    for (; r < list.length; r++)
+      if (sameEpisode(list[r], current)) {
+        index = r;
+        break;
+      }
+    if (index < 0) {
+      console.warn("[vod] capítulo actual fuera de la lista; no se puede avanzar");
+      jr("No se pudo identificar el siguiente capítulo");
+      return;
+    }
+    /* El "siguiente" nunca puede ser el capítulo que acaba de terminar: si la
+       réplica del portal trae entradas duplicadas o el orden de temporadas no
+       coincide, se salta cualquier entrada equivalente al actual. */
+    var next = -1,
+      k = index + 1;
+    for (; k < list.length; k++)
+      if (!sameEpisode(list[k], current)) {
+        next = k;
+        break;
+      }
+    /* Se marca recién cuando ya hay destino confirmado: antes un intento
+       fallido bloqueaba cualquier reintento. */
+    autoNextKey = episodeKey;
+    autoNextAt = Date.now();
+    if (next >= 0) {
+      showLoadingBackdrop(e, "El siguiente capítulo se está<br>cargando...");
+      $n(e, list[next]);
+      return;
+    }
+    var seasons = Vn(e),
+      seasonIndex = (X.playerSeasonIndex || 0) + 1,
+      season = seasons[seasonIndex];
+    if (!season) {
+      jr("No hay más capítulos");
+      Gn();
+      return;
+    }
+    showLoadingBackdrop(e, "El siguiente capítulo se está<br>cargando...");
+    var previous = current;
+    Hn(e, season, function (episodes) {
+      X.playerItem === e &&
+        X.playerEpisode === previous &&
+        "player" === X.screen &&
+        (episodes && episodes.length
+          ? (function () {
+              var first = 0;
+              while (first < episodes.length && sameEpisode(episodes[first], previous))
+                first++;
+              if (first >= episodes.length) {
+                jr("No hay más capítulos");
+                Gn();
+                return;
+              }
+              X.detailSeason = seasonIndex;
+              X.playerSeasonIndex = seasonIndex;
+              e.seasonId = season.id || e.seasonId;
+              e.episodes = episodes;
+              season._episodes = episodes;
+              $n(e, episodes[first]);
+            })()
+          : (jr("No hay más capítulos"), Gn()));
+    });
   }
   function Jn(e) {
     if (de)
@@ -10839,6 +11253,7 @@
       var a = wi.querySelector(".psv-check");
       a && (a.style.display = e ? "none" : "block");
     }
+    xUpdateVodModeBadge();
   }
   function Yn() {
     if (Ti)
@@ -10849,17 +11264,51 @@
         i && (i.style.display = a ? "block" : "none");
       }
   }
-  function Zn(e) {
-    ((tn = e || "contain"),
-      xe &&
-      (xe.classList.remove(
+  /* Ajusta la caja real del <video> al modo "Normal" (contain). Algunos
+     televisores no aplican object-fit al plano de vídeo nativo, así que
+     además del CSS se dimensiona el elemento con la relación de aspecto real
+     de la pista: el espectador ve la película completa y con barras. */
+  function applyAspectBox() {
+    if (!xe) return;
+    var vw = xe.videoWidth || 0,
+      vh = xe.videoHeight || 0;
+    if ("contain" === tn && vw > 0 && vh > 0) {
+      var W = 1920,
+        H = 1080,
+        scale = Math.min(W / vw, H / vh),
+        w = Math.round(vw * scale),
+        h = Math.round(vh * scale);
+      xe.style.width = w + "px";
+      xe.style.height = h + "px";
+      xe.style.left = Math.round((W - w) / 2) + "px";
+      xe.style.top = Math.round((H - h) / 2) + "px";
+    } else {
+      xe.style.width = "";
+      xe.style.height = "";
+      xe.style.left = "";
+      xe.style.top = "";
+    }
+  }
+  function Zn(e, persist) {
+    tn = e || "contain";
+    if (xe) {
+      xe.classList.remove(
         "aspect-cover",
         "aspect-contain",
         "aspect-16-9",
         "aspect-4-3"
-      ),
-        xe.classList.add("aspect-" + tn)),
-      Yn());
+      );
+      xe.classList.add("aspect-" + tn);
+    }
+    if (persist) {
+      var idx = ["cover", "contain", "16-9", "4-3"].indexOf(tn);
+      if (idx >= 0) {
+        X.playback.screen = idx;
+        Y();
+      }
+    }
+    applyAspectBox();
+    Yn();
   }
   function er(e) {
     if ((mi || lr(), mi)) {
@@ -11281,8 +11730,8 @@
         Qr(t, function (t) {
           if (t) {
             if (-1 !== t.indexOf(":8787/s/")) {
-              var a = t + "?start=" + Math.floor(e);
-              (Xi && (a += "&a=" + Xi), Gr(a));
+              var a = xRelayUrl(t, e, Xi ? "a=" + Xi : "");
+              Gr(a);
             } else if ((Gr(t), e > 0))
               try {
                 xe.currentTime = e;
@@ -11320,6 +11769,7 @@
         (Ge = t("pcat-grid")),
         (Qe = t("pcat-sub")),
         (xe = t("player-video")),
+        xe && xe.addEventListener("loadedmetadata", applyAspectBox),
         (_e = t("player-status")),
         (ke = t("next-episode-loading")),
         (Le = t("player-mode-hint")),
@@ -11408,7 +11858,7 @@
       for (var i = Ti.querySelectorAll(".psv-btn"), n = 0; n < i.length; n++)
         (function (e) {
           e._activate = function () {
-            Zn(e.getAttribute("data-aspect"));
+            Zn(e.getAttribute("data-aspect"), true);
           };
         })(i[n]);
     if (
@@ -11530,14 +11980,9 @@
     for (
       var v = e("div", "pi-actions"),
       f = [
-        { label: "Pip", right: 446, w: 67, hidden: !0 },
-        { label: "HD", right: 389, w: 67 },
         { label: "Anterior", right: 333, w: 67 },
         { label: "Formato", right: 249, w: 120 },
         { label: "Favorito", right: 219, w: 67 },
-        { label: "Reproductor 1", right: 151, w: 90 },
-        { label: "Bloquear", right: 107, w: 67 },
-        { label: "Feedback", right: 50, w: 67 },
       ],
       h = 0;
       h < f.length;
@@ -11619,25 +12064,25 @@
       }),
       (channelSearch._onMove = function (e) {
         if ("right" === e) return rt(channelFavorites), !0;
-        if ("down" === e) return (F.length && fr(X.channel), !0);
+        if ("down" === e) return focusBelowToolbar();
         return !1;
       }),
       (channelFavorites._onMove = function (e) {
         if ("left" === e) return rt(channelSearch), !0;
         if ("right" === e) return rt(channelAll), !0;
-        if ("down" === e) return (F.length && fr(X.channel), !0);
+        if ("down" === e) return focusBelowToolbar();
         return !1;
       }),
       (channelAll._onMove = function (e) {
         if ("left" === e) return rt(channelFavorites), !0;
         if ("right" === e) return rt(channelCategory), !0;
-        if ("down" === e) return (F.length && fr(X.channel), !0);
+        if ("down" === e) return focusBelowToolbar();
         return !1;
       }),
       (channelCategory._onMove = function (e) {
         if ("left" === e) return rt(channelAll), !0;
         if ("right" === e || "up" === e) return !0;
-        if ("down" === e) return (F.length && fr(X.channel), !0);
+        if ("down" === e) return focusBelowToolbar();
         return !1;
       }),
       toolbar.appendChild(channelSearch),
@@ -11645,6 +12090,10 @@
       toolbar.appendChild(channelAll),
       toolbar.appendChild(channelCategory),
       y.appendChild(toolbar),
+      (recentHost = e("div", "pc-recent")),
+      (recentHost.id = "pc-recent"),
+      (recentHost.style.display = "none"),
+      y.appendChild(recentHost),
       Se.appendChild(y));
     var b = e("div", "pc-categories scrollable");
     ((b.id = "pc-categories"),
@@ -12033,7 +12482,103 @@
       e && e.parentNode && e.parentNode.removeChild(e),
       returnFocus && at(returnFocus) && rt(returnFocus));
   }
+  /* Acceso rápido a los últimos canales. Usa el mismo modelo de foco que el
+     resto del riel: cada chip guarda su índice real en F y se construye dentro
+     de #pc-recent. */
+  function renderRecentChannels() {
+    if (!recentHost) return;
+    a(recentHost);
+    var keys = (Q && Q.recentChannels) || [],
+      chips = [],
+      seen = {},
+      i,
+      j,
+      idx,
+      key;
+    for (i = 0; i < keys.length && chips.length < 5; i++) {
+      key = keys[i];
+      if (!key || seen[key]) continue;
+      idx = -1;
+      for (j = 0; j < F.length; j++)
+        if (liveChannelKey(F[j]) === key) {
+          idx = j;
+          break;
+        }
+      if (idx < 0) continue;
+      if (!X.adultEnabled && isAdultLiveChannel(F[idx])) continue;
+      seen[key] = !0;
+      chips.push(idx);
+    }
+    if (!chips.length) {
+      recentHost.style.display = "none";
+      if (Se) Se.classList.remove("has-recents");
+      return;
+    }
+    recentHost.style.display = "";
+    if (Se) Se.classList.add("has-recents");
+    recentHost.appendChild(e("div", "pc-recent-label", "Recientes"));
+    var chipNodes = [];
+    for (i = 0; i < chips.length; i++)
+      chipNodes.push(
+        (function (channelIndex, pos) {
+          var chip = e("div", "pc-recent-chip focusable"),
+            logo = e("div", "rc-logo");
+          chip._channel = channelIndex;
+          if (F[channelIndex].logo) {
+            logo.style.backgroundImage = "url(" + F[channelIndex].logo + ")";
+            logo.style.backgroundSize = "contain";
+            logo.style.backgroundRepeat = "no-repeat";
+            logo.style.backgroundPosition = "center";
+          }
+          chip.appendChild(logo);
+          chip.appendChild(e("div", "rc-name", F[channelIndex].name || ""));
+          chip.classList.toggle("is-current", channelIndex === X.channel);
+          chip._activate = function () {
+            Kt(channelIndex, !0);
+            rt(chip);
+          };
+          chip._onMove = function (d) {
+            if ("left" === d) {
+              if (pos > 0 && chipNodes[pos - 1]) rt(chipNodes[pos - 1]);
+              return !0;
+            }
+            if ("right" === d) {
+              if (pos < chipNodes.length - 1 && chipNodes[pos + 1])
+                rt(chipNodes[pos + 1]);
+              return !0;
+            }
+            if ("up" === d) {
+              var tb = Se && Se.querySelector(".pc-btn-search");
+              if (tb) rt(tb);
+              return !0;
+            }
+            if ("down" === d) {
+              var vis = visibleLiveIndexes(),
+                target = vis.indexOf(channelIndex) >= 0 ? channelIndex : vis[0];
+              if (void 0 !== target) fr(target);
+              return !0;
+            }
+            return !0;
+          };
+          recentHost.appendChild(chip);
+          return chip;
+        })(chips[i], i)
+      );
+  }
+  /* La flecha abajo de la barra de herramientas entra primero a Recientes. */
+  function focusBelowToolbar() {
+    if (recentHost && recentHost.style.display !== "none") {
+      var chip = recentHost.querySelector(".pc-recent-chip.focusable");
+      if (chip) {
+        rt(chip);
+        return !0;
+      }
+    }
+    if (F.length) fr(X.channel);
+    return !0;
+  }
   function hr(t) {
+    renderRecentChannels();
     var previousFocus = X.focus,
       previousChannel =
         previousFocus && void 0 !== previousFocus._channel
@@ -12235,12 +12780,57 @@
        toda la sesión y el segundo intento se quedaba en "Conectando"). */
     xrKey = "",
     smoothFallbackKey = "";
+  /* URL del relay Modo Fluido (/s/<token>.mp4) con sus parámetros:
+     - start=<s>: reanudar en una posición (el relay hace -ss).
+     - aac=1: transcodifica el audio con aresample=async=1 (corrige la deriva
+       de PTS que deja la imagen a tirones con el audio sano).
+     - extra: pares adicionales ya serializados (p. ej. "a=2").
+     Devuelve la URL tal cual si no es del relay. */
+  function xRelayUrl(base, startAt, extra) {
+    if (!/127\.0\.0\.1:8787\/s\//.test(String(base || ""))) return base;
+    var params = [];
+    if (startAt > 0) params.push("start=" + Math.floor(startAt));
+    if (vodAacForced) params.push("aac=1");
+    if (extra) params.push(extra);
+    if (!params.length) return base;
+    return base + (base.indexOf("?") >= 0 ? "&" : "?") + params.join("&");
+  }
   function _r() {
     xWebosVersion();
     /* Modo Fluido usa siempre fMP4 (igual que XuperMH): el pipeline nativo de
        webOS 1/2/3 no demuxa de forma fiable el MPEG-TS crudo y dejaba la
        pantalla en negro. El Modo Normal no pasa por aquí. */
     return "mp4";
+  }
+  /* Cuadros descartados por el decodificador. En webOS 3.x y anteriores el
+     contador vive en webkitDroppedFrameCount; de webOS 4 en adelante lo
+     expone getVideoPlaybackQuality(). Devuelve -1 si la TV no lo informa. */
+  function xDroppedFrames() {
+    if (!xe) return -1;
+    try {
+      if ("number" === typeof xe.webkitDroppedFrameCount)
+        return xe.webkitDroppedFrameCount;
+      if (xe.getVideoPlaybackQuality) {
+        var q = xe.getVideoPlaybackQuality();
+        if (q && "number" === typeof q.droppedVideoFrames)
+          return q.droppedVideoFrames;
+      }
+    } catch (e) { }
+    return -1;
+  }
+  /* TV legacy: webOS 1.x/2.x o modelos de la familia UB/UF/UG/LF. Se usa para
+     el Modo Fluido por defecto (HEVC en MPEG-TS no demuxa bien) y para el tope
+     de 1080p. Una sola definición para que ambas reglas coincidan. */
+  function xIsLegacyTv() {
+    try {
+      var ver = xWebosVersion();
+      var legacyModel = /^\d{2}(UB|UF|UG|LF)/i.test(
+        String(panelInfo().modelName || "")
+      );
+      return (ver > 0 && ver < 3) || legacyModel;
+    } catch (e) {
+      return !1;
+    }
   }
   function kr(e) {
     return (
@@ -12585,7 +13175,7 @@
                   ),
                     (xr = !0),
                     (X.streamMode = "normal"),
-                    K(STREAM_MODE_KEY, "normal"),
+                    xRememberTitleMode(X.playerItem, !1),
                     /* No rebotar Normal → Fluido para este título: ya se
                        comprobó que el relay no arranca aquí. */
                     (wn =
@@ -12630,6 +13220,29 @@
             }, 0)
           );
         }
+        /* Error 2 (MEDIA_ERR_NETWORK) en VOD: es transitorio. Antes de degradar
+           el motor a Modo Fluido, se reabre una vez la MISMA fuente con un
+           token nuevo (lo que el espectador hacía alternando modos a mano).
+           Sólo si eso también falla entra la cadena de copia/Fluido. */
+        if (2 === t && "vod" === X.playerMode && X.playerItem) {
+          var netKey =
+            (Ln(X.playerItem) || Sn(X.playerItem) || "") +
+            "|" +
+            String((X.playerEpisode && X.playerEpisode.id) || "");
+          if (netKey !== vodNetRetryKey) {
+            vodNetRetryKey = netKey;
+            vodNetRetries = 0;
+          }
+          if (vodNetRetries < 1) {
+            vodNetRetries++;
+            console.warn("[xuper-vod] error 2 de red; reabriendo la misma fuente");
+            jr("Reconectando vídeo…");
+            setTimeout(function () {
+              "vod" === X.playerMode && X.playerItem && sr();
+            }, 0);
+            return;
+          }
+        }
         /* Modo Fluido es la red de seguridad: si el relay no entrega un vídeo
            que la TV pueda decodificar (err 2/3/4/6 o cualquier código de error), se vuelve a Modo Normal una
            sola vez por título en lugar de terminar en "no se pudo abrir el
@@ -12650,7 +13263,7 @@
               (smoothFallbackKey = sfKey),
               (wn = Ln(sfItem) || Sn(sfItem) || wn),
               (X.streamMode = "normal"),
-              K(STREAM_MODE_KEY, "normal"),
+              xRememberTitleMode(sfItem, !1),
               Lr(),
               jr("Modo Fluido no pudo abrir el vídeo; volviendo a Modo Normal…"),
               void setTimeout(function () {
@@ -12676,9 +13289,11 @@
           );
         /* Antes de saltar a Modo Fluido, prueba otra copia compatible en el
            reproductor nativo. Así muchas películas se ven en Normal sin que
-           el espectador tenga que activar nada. */
+           el espectador tenga que activar nada.
+           El código 2 (MEDIA_ERR_NETWORK) entra aquí igual que 3/4/6: es un
+           fallo de red transitorio y antes terminaba en "código 2" fatal. */
         if (
-          (3 === t || 4 === t || 6 === t) &&
+          (2 === t || 3 === t || 4 === t || 6 === t) &&
           "vod" === X.playerMode &&
           "normal" === X.streamMode &&
           X.playerItem &&
@@ -12687,7 +13302,7 @@
         )
           return;
         if (
-          (4 === t || 6 === t) &&
+          (2 === t || 4 === t || 6 === t) &&
           "vod" === X.playerMode &&
           "normal" === X.streamMode &&
           X.playerItem
@@ -12708,7 +13323,7 @@
             );
         }
         if (
-          (3 === t || 4 === t || 6 === t) &&
+          (2 === t || 3 === t || 4 === t || 6 === t) &&
           "vod" === X.playerMode &&
           X.playerItem &&
           xNextCopy()
@@ -12735,10 +13350,11 @@
           if (
             "vod" === X.playerMode &&
             !br &&
-            Number(X.resumePosition) > 3
+            Number(X.resumePosition) > 3 &&
+            resumeOwnedBy(X.playerEpisode)
           ) {
             var resumeAt = Math.floor(Number(X.resumePosition) || 0);
-            X.resumePosition = 0;
+            setResumePosition(0, null);
             try {
               xe.currentTime = resumeAt;
               jr("Reanudando desde " + ai(resumeAt) + "…");
@@ -12903,6 +13519,97 @@
                       return;
                     }
                   }
+                  /* Vigilante de tirones en VOD: automatiza el "Fluido →
+                     Normal → Fluido" que los usuarios hacían a mano. Si el
+                     decodificador descarta cuadros de forma sostenida (imagen
+                     a tirones con audio sano), se reabre el stream en la
+                     posición actual, que es lo que renueva la conexión.
+                     Máximo 2 rescates por título con 60 s de enfriamiento. */
+                  if (
+                    "player" === X.screen &&
+                    "vod" === X.playerMode &&
+                    xe &&
+                    !xe.paused &&
+                    !X.streamError
+                  ) {
+                    var stKey =
+                      (Ln(X.playerItem) || Sn(X.playerItem) || "") +
+                      "|" +
+                      String((X.playerEpisode && X.playerEpisode.id) || "");
+                    if (stKey !== vodStutterKey) {
+                      vodStutterKey = stKey;
+                      vodStutterDropped = -1;
+                      vodStutterAt = 0;
+                      vodStutterFixes = 0;
+                      vodStutterCooldown = 0;
+                      vodAacForced = !1;
+                    }
+                    var stDropped = xDroppedFrames(),
+                      stNow = Date.now();
+                    if (stDropped >= 0) {
+                      if (vodStutterDropped < 0 || stDropped < vodStutterDropped) {
+                        /* Primer muestreo del título o contador reiniciado al
+                           montar una fuente nueva. */
+                        vodStutterDropped = stDropped;
+                        vodStutterAt = stNow;
+                      } else if (stNow - vodStutterAt >= 8e3) {
+                        var stDelta = stDropped - vodStutterDropped;
+                        vodStutterDropped = stDropped;
+                        vodStutterAt = stNow;
+                        if (
+                          stDelta >= 45 &&
+                          (xe.currentTime || 0) > 20 &&
+                          stNow > vodStutterCooldown &&
+                          vodStutterFixes < 2
+                        ) {
+                          vodStutterFixes++;
+                          vodStutterCooldown = stNow + 6e4;
+                          /* El primer rescate renueva la conexión (barato). Si
+                             los tirones vuelven, el segundo además pide audio
+                             transcodificado en el relay, que es lo que corrige
+                             la deriva de PTS en películas largas. */
+                          if (vodStutterFixes >= 2 && "smooth" === X.streamMode)
+                            vodAacForced = !0;
+                          console.warn(
+                            "[xuper-vod] tirones: " +
+                              stDelta +
+                              " cuadros descartados en 8 s; reabriendo en la posición actual" +
+                              (vodAacForced ? " (audio recodificado)" : "")
+                          );
+                          jr("Recuperando fluidez…");
+                          sr();
+                          return;
+                        }
+                      }
+                    }
+                  }
+                  /* Auto-avance de respaldo: en Modo Fluido el relay entrega
+                     fMP4 fragmentado sin duración real y el reproductor nativo
+                     puede no disparar "ended" (los capítulos terminaban y la
+                     lista de episodios no avanzaba). Cuando la TV desconoce la
+                     duración del flujo, se compara la posición con la duración
+                     conocida del capítulo y se avanza igual. No aplica a TV en
+                     vivo ni a flujos donde el reproductor sí conoce el final. */
+                  if (
+                    "player" === X.screen &&
+                    "vod" === X.playerMode &&
+                    !X.episodeSwitchTimer &&
+                    xe &&
+                    !xe.paused
+                  ) {
+                    var anKnown = isFinite(xe.duration) && xe.duration > 0,
+                      anDur = Hr();
+                    if (!anKnown && anDur > 60) {
+                      var anCur = br
+                        ? Cr + (xe.currentTime || 0)
+                        : xe.currentTime || 0;
+                      if (anCur >= anDur - 1.5) {
+                        console.log("[xuper-vod] fin de capítulo sin 'ended'; avanzando");
+                        Qn();
+                        return;
+                      }
+                    }
+                  }
                 }
               }, 500)));
         }),
@@ -12993,6 +13700,7 @@
   function Qr(e, t) {
     var a = yr;
     function i() {
+      resetResumeForEpisode(X.playerEpisode);
       if ((!X.resumePosition || X.resumePosition <= 3) && e) {
         var isSeries = x(e);
         var curEpId = X.playerEpisode && String(X.playerEpisode.id);
@@ -13000,8 +13708,13 @@
         for (var h = 0; h < hist.length; h++) {
           if (String(hist[h].id) === String(e.id)) {
             // En series, la posición guardada SOLO aplica si corresponde al MISMO capítulo
-            if (isSeries && curEpId && hist[h].episodeId && String(hist[h].episodeId) !== curEpId) {
-              break;
+            if (isSeries) {
+              var entryTag = episodeResumeTag({
+                id: hist[h].episodeId,
+                number: hist[h].episodeNumber,
+              });
+              var curTag = episodeResumeTag(X.playerEpisode);
+              if (!entryTag || !curTag || entryTag !== curTag) break;
             }
             var pos = Math.floor(Number(hist[h].position) || 0);
             var dur = Math.floor(Number(hist[h].duration) || 0);
@@ -13009,7 +13722,7 @@
             if (dur > 60 && pos >= dur - 25) {
               pos = 0;
             }
-            if (pos > 3) X.resumePosition = pos;
+            if (pos > 3) setResumePosition(pos, X.playerEpisode);
             break;
           }
         }
@@ -13028,7 +13741,7 @@
       var panelUhd = xUhdPanel();
       var curQuality = (X.playback && X.playback.quality) || "auto";
       var ver = xWebosVersion();
-      var legacyModel = /^\d{2}(UB|UF|UG)/i.test(String(panelInfo().modelName || ""));
+      var legacyModel = /^\d{2}(UB|UF|UG|LF)/i.test(String(panelInfo().modelName || ""));
       /* En televisores webOS 1.x y 2.x (2014-2015, ej. LG UF7700 / UB8500), el SoC
          temprano (MStar LM15U) solo decodifica HEVC 8-bit y no soporta flujos 4K pesados ni
          HEVC 10-bit sin descartar cuadros (tirones). En calidad "auto", se limita a 1080p
@@ -13104,6 +13817,30 @@
           (X.playerEpisode.streamAudioInfo = n.audio || ""),
           (e.isHls = !!n.isHls),
           n.audio && (Xi = preferredAudioIndex(n.audio)));
+        /* TVs legacy: Modo Fluido se activa por defecto para evitar la pantalla
+           negra con HEVC dentro de MPEG-TS. Pero si el título no tiene una
+           elección manual del espectador y la copia resuelta es H.264 de 720p
+           o menos, el reproductor nativo la maneja bien: se usa Modo Normal y
+           no se gasta CPU en el relay. */
+        if (
+          "vod" === X.playerMode &&
+          "smooth" === X.streamMode &&
+          xIsLegacyTv() &&
+          !Object.prototype.hasOwnProperty.call(Cn, Sn(e)) &&
+          /h264|avc/i.test(String(n.codec || n.mime || "")) &&
+          !/hevc|265/i.test(String(n.codec || n.mime || ""))
+        ) {
+          var lh = n.selectedTrack && Number(n.selectedTrack.height);
+          if (lh > 0 && lh <= 720) {
+            console.log(
+              "[xuper-vod] legacy + H.264 " + lh + "p: usando Modo Normal"
+            );
+            setTitleMode(e, !1);
+            Lr();
+            jr("Usando Modo Normal para este título…");
+            return void Qr(e, t);
+          }
+        }
         var r = {
           audio: n.audio || e.streamAudioInfo,
           subtitles: e.subtitles,
@@ -13120,10 +13857,17 @@
         } catch (e) { }
         var o = n.proxyPath || n.url || "",
           s = Math.floor(Number(X.resumePosition) || 0);
-        if (s > 3 && /127\.0\.0\.1:8787\/s\//.test(o)) {
-          o += (o.indexOf("?") >= 0 ? "&" : "?") + "start=" + s;
-          jr("Reanudando desde " + ai(s) + "…");
-          X.resumePosition = 0;
+        /* Nunca se adjunta start= con una posición que pertenece a otro capítulo. */
+        if (!resumeOwnedBy(X.playerEpisode)) s = 0;
+        if (/127\.0\.0\.1:8787\/s\//.test(o)) {
+          /* Si el vigilante de tirones pidió audio transcodificado, la URL
+             lleva aac=1 desde el primer arranque de esa reapertura. */
+          var startAt = s > 3 ? s : 0;
+          o = xRelayUrl(o, startAt);
+          if (s > 3) {
+            jr("Reanudando desde " + ai(s) + "…");
+            setResumePosition(0, null);
+          }
         }
         t(o);
       };
@@ -13222,6 +13966,9 @@
         : (showLoadingBackdrop(X.playerItem, "Cargando " + ((X.playerItem && X.playerItem.title) || "") + "…"), Jr(X.playerItem, X.playerEpisode)));
   }
   function Yr(e, t, a) {
+    /* Cambiar de capítulo por esta ruta no pasa siempre por Qr(): se descarta
+       aquí la posición heredada del capítulo anterior. */
+    resetResumeForEpisode(a);
     var sp = document.getElementById("screen-player");
     sp && sp.classList.remove("is-mini");
     if (zi) On();
@@ -13267,7 +14014,23 @@
     liveDecodeRetries = 0,
     liveDecodeCooldown = 0,
     liveLogBuf = [],
-    liveLogTimer = null;
+    liveLogTimer = null,
+    /* Vigilante de tirones en VOD (equivalente al "Fluido → Normal → Fluido"
+       manual): clave del título, última muestra de cuadros descartados, marca
+       de tiempo de esa muestra, rescates hechos y fin del enfriamiento. */
+    vodStutterKey = "",
+    vodStutterDropped = -1,
+    vodStutterAt = 0,
+    vodStutterFixes = 0,
+    vodStutterCooldown = 0,
+    /* Reintento de la misma fuente ante un error 2 de red antes de degradar
+       el motor a Modo Fluido. */
+    vodNetRetryKey = "",
+    vodNetRetries = 0,
+    /* Pide al relay que transcodifique el audio (aresample=async=1) cuando el
+       primer rescate no bastó: es el único camino que corrige la deriva de
+       PTS en películas largas. Se limpia al cambiar de título. */
+    vodAacForced = !1;
   /* Registro de eventos de TV en vivo: se envía al servicio (método liveLog)
      para que el diagnóstico diga si el corte fue de red o del reproductor. */
   function logLive(ev) {
@@ -13419,6 +14182,9 @@
         var idx = F.indexOf(e);
         if (idx >= 0) X.channel = idx;
       }
+      /* Se guarda solo cuando el canal realmente empieza a reproducirse, no
+         al recorrer la lista con el cursor. */
+      rememberLiveChannel();
       liveStallChannel !== X.channel &&
         ((liveStallChannel = X.channel),
           (liveStallRetries = 0),
@@ -13492,6 +14258,35 @@
       t ? doResolveLive() : (eo = setTimeout(doResolveLive, 180));
     }
   }
+  /* El servicio entrega now:"En vivo" cuando el portal no manda guía de
+     programación. La insignia roja de .pi-now ya lo anuncia, así que repetir la
+     palabra producía el texto "● EN VIVO En vivo". Solo se muestra el título
+     cuando aporta información real. */
+  function xLiveProgramTitle(now) {
+    var v = String(now || "").replace(/^\s+|\s+$/g, "");
+    if (!v || /^en vivo$/i.test(v)) return "";
+    return v;
+  }
+  /* .pi-date mostraba la constante "Hoy". Una fecha real sí informa. */
+  function xTodayLabel() {
+    try {
+      var d = new Date(),
+        days = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"],
+        months = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+      return days[d.getDay()] + " " + d.getDate() + " " + months[d.getMonth()];
+    } catch (e) {
+      return "";
+    }
+  }
+  /* El modo elegido por título se restaura en silencio: sin esta marca el
+     espectador no entiende por qué la imagen cambió respecto de otro título. */
+  function xUpdateVodModeBadge() {
+    var b = t("vod-mode-badge");
+    if (!b) return;
+    var smooth = "smooth" === X.streamMode;
+    b.classList.toggle("is-on", smooth);
+    b.textContent = smooth ? "Modo Fluido" : "";
+  }
   function ao() {
     var e = "live" === X.playerMode,
       t = F[X.channel] || {},
@@ -13508,10 +14303,11 @@
         (a.style.display = "block"),
         (a.textContent = r(t.index || X.channel + 1)),
         (i.textContent = t.name || ""),
-        (n.textContent = "Hoy"),
+        (n.textContent = xTodayLabel()),
+        (o.style.display = t.time ? "block" : "none"),
         (o.textContent = t.time || ""),
         (s.style.display = "block"),
-        (s.textContent = t.now || "En vivo"),
+        (s.textContent = xLiveProgramTitle(t.now)),
         (d.style.display = t.next ? "block" : "none"),
         t.next && (d.textContent = "Siguiente: " + t.next),
         (c.style.display = t.uhd ? "block" : "none"),
@@ -13522,6 +14318,7 @@
           : (p.style.backgroundImage = "")));
     else {
       we && (we.classList.remove("is-active"), (we.style.display = "none"));
+      xUpdateVodModeBadge();
       var u = X.playerItem || l[0];
       if (Ee)
         if (x(u) && X.playerEpisode) {
@@ -13540,6 +14337,13 @@
     for (var m in Xe)
       Xe.hasOwnProperty(m) &&
         Xe[m].classList.toggle("is-current", Xe[m]._channel === X.channel);
+    var recentChips = Se && Se.querySelectorAll(".pc-recent-chip");
+    if (recentChips)
+      for (var rcI = 0; rcI < recentChips.length; rcI++)
+        recentChips[rcI].classList.toggle(
+          "is-current",
+          recentChips[rcI]._channel === X.channel
+        );
     io();
     if (X.channelsOpen) {
       we && (we.classList.remove("is-active"), (we.style.display = "none"));
@@ -13585,6 +14389,12 @@
       Se && Se.classList.remove("is-active"),
       "player" === X.screen && (ao(), pi(), rt(Ce)));
   }
+  function xViewportScale(viewWidth, viewHeight, mode) {
+    var scale = Math.min(viewWidth / 1920, viewHeight / 1080);
+    if (mode === "hd" && viewWidth > 1280) scale *= 2 / 3;
+    if (!isFinite(scale) || scale <= 0) scale = 1;
+    return Math.round(1e4 * scale) / 1e4;
+  }
   function oo() {
     var e = t("app");
     if (e) {
@@ -13611,10 +14421,8 @@
       })(),
         i = a.w,
         n = a.h,
-        r = Math.min(i / 1920, n / 1080),
-        displayScale = (Q && Q.uiScaleMode === "hd" && i > 1280) ? (2 / 3) : 1;
-      r *= displayScale;
-      ((!isFinite(r) || r <= 0) && (r = 1), (r = Math.round(1e4 * r) / 1e4));
+        r = xViewportScale(i, n, Q && Q.uiScaleMode);
+      e.classList.toggle("is-small-ui", r <= 0.7);
       var o = Math.max(0, Math.round((i - 1920 * r) / 2)),
         s = Math.max(0, Math.round((n - 1080 * r) / 2));
       ((e.style.left = o + "px"),
@@ -13811,6 +14619,9 @@
     try {
       V();
     } catch (e) {
+      v.loading = !1;
+      v.error = e && e.message ? e.message : "No se pudo iniciar la carga del catálogo";
+      renderCatalogFeedback();
       console.error("loadVodCatalog error:", e);
     }
     try {
