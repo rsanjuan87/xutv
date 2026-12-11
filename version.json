@@ -1,10 +1,10 @@
 {
-  "version": "3.1.102",
+  "version": "3.1.123",
   "name": "XuperTV",
   "minWebos": "1.0.0",
-  "ipkUrl": "https://github.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/releases/download/v3.1.102/com.webosflux.xuptertv.fidelity_3.1.102_all.ipk",
-  "sha256": "868f40f34f09033ce018cea1d17448c95a193569fced7be34e6354c52e9f2f18",
-  "changelog": "v3.1.102: Al cambiar de episodio en una serie, el capítulo nuevo ahora empieza desde el inicio en lugar de heredar la posición del capítulo anterior. La posición de reanudación queda asociada al episodio exacto al que pertenece, así que solo se reanuda si el historial corresponde a ese mismo capítulo; las películas siguen reanudando igual que antes. También elimina el salto forzado de tiempo al arrancar que podía producir desincronización de audio y vídeo. Mantiene todo lo de 3.1.101 y anteriores.",
-  "releaseDate": "2026-12-03",
-  "releasedAt": "2026-12-03T16:00:00Z"
+  "ipkUrl": "https://github.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/releases/download/v3.1.123/com.webosflux.xuptertv.fidelity_3.1.123_all.ipk",
+  "sha256": "331674b047947780d8c2d1dcf82b6724a0fabfae813414575df9434d782d82ad",
+  "changelog": "v3.1.123: Modo Fluido deja de interrumpirse solo. En varias TVs los contadores del decodificador informan 0 cuadros aunque la imagen se vea perfecta; con Modo Fluido elegido a mano, la v3.1.122 hacia un reintento automatico de contenedor que cortaba una reproduccion sana y la dejaba en 'Conectando' con readyState 0. Ahora, si el modo lo eligio el espectador, esos contadores no disparan ninguna recarga: la reproduccion sigue sin interrupciones. La red de seguridad de arranque (15 s) se mantiene. Ademas la telemetria muestra el contenedor real del relay (MPEG-TS o fMP4) en lugar de una etiqueta fija, y el diagnostico informa la version de webOS detectada y el contenedor previsto. Incluye v3.1.122, 3.1.121, 3.1.120, 3.1.118 y 3.1.117.",
+  "releaseDate": "2026-12-11",
+  "releasedAt": "2026-12-11T00:00:00Z"
 }

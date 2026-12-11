@@ -867,17 +867,6 @@ function markSeedDead(e) {
       console.log("[magis] semilla marcada como muerta: " + r.slice(0, 16)));
   }
 }
-function seedIsUsable(e) {
-  return (
-    !!(e && trim(e.userId) && trim(e.userToken)) &&
-    !(
-      "number" == typeof e.exp &&
-      e.exp > 0 &&
-      1e3 * e.exp - Date.now() < SEED_MIN_LIFE_MS
-    ) &&
-    !seedIsDead(e)
-  );
-}
 function usableSeeds(includeExpired) {
   for (var e = [], a = [], r = 0; r < seedPool.length; r++) {
     var s = seedPool[r];
@@ -1509,17 +1498,31 @@ function home(e, r, t) {
     }
     finish(errOrig);
   };
-  var homeTimer = setTimeout(function () {
+  /* v3.1.113 — El respaldo MovieZone ya NO gana la carrera a los 6 s.
+     Antes, un arranque en frío (v3/snToken + v8/active por DoH, más la
+     descarga del pool de semillas) tardaba más de 6 s y el catálogo entero
+     salía de MovieZone aunque el portal respondiera 1-2 s después: el
+     espectador veía "MovieZone" sin que el portal llegara a cargar.
+     Ahora: (1) si el portal todavía está activando la sesión, se espera; y
+     (2) el respaldo solo entra a los 15 s, por debajo del timeout de 21 s
+     con el que la app llama al servicio, así el portal siempre tiene una
+     oportunidad real y MovieZone queda como último recurso. */
+  var homeHedge = function () {
     if (responded) return;
+    if (sessionStarting) {
+      homeTimer = setTimeout(homeHedge, 1e4);
+      return;
+    }
     if (moviezone) {
-      console.log("[magis] portal demoró >6s en responder para " + e + ", recurriendo a MovieZone");
+      console.log("[magis] portal demoró >15s en responder para " + e + ", recurriendo a MovieZone");
       moviezone.home(e, r, function (mzErr, mzData) {
         if (!mzErr && mzData && mzData.items && mzData.items.length) {
           return finish(null, mzData);
         }
       });
     }
-  }, 6000);
+  };
+  var homeTimer = setTimeout(homeHedge, 15000);
   ensureSession(function (s) {
     if (s) return tryFallback(s);
     call(
@@ -1630,23 +1633,6 @@ function enrichCatalog(root, baseItems, callback) {
     });
   };
   nextSeed();
-}
-function column(e, r, t) {
-  "function" == typeof r && ((t = r), (r = 1));
-  var n = trim(e);
-  if (!n) return t(new Error("columnCode requerido"));
-  ((r = Math.max(1, parseInt(r, 10) || 1)),
-    ensureSession(function (e) {
-      if (e) return t(e);
-      call(
-        "getNextColumns",
-        { columnCode: n, pageNum: r, pageSize: 60, version: "" },
-        function (e, s) {
-          if (e) return t(e);
-          t(null, { root: n, pageNum: r, items: itemsFromTree(s, "") });
-        }
-      );
-    }));
 }
 function search(e, r, t) {
   if ("function" == typeof r) {

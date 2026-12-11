@@ -7,7 +7,7 @@
 ![webOS](https://img.shields.io/badge/webOS-1–6-a50034?style=flat-square&logo=lg&logoColor=white)
 ![compatibilidad](https://img.shields.io/badge/webOS-1.x%20a%20versiones%20modernas-4285F4?style=flat-square&logo=lg&logoColor=white)
 ![1920x1080](https://img.shields.io/badge/render-1920%C3%971080-0b7285?style=flat-square)
-![versión](https://img.shields.io/badge/IPK-3.0.4-c91923?style=flat-square)
+![versión](https://img.shields.io/badge/IPK-3.1.109-c91923?style=flat-square)
 ![licencia](https://img.shields.io/badge/c%C3%B3digo-MIT-2ea44f?style=flat-square)
 
 [Instalación](#instalación-en-el-televisor) ·
@@ -37,7 +37,7 @@ misma disposición, mismos recursos gráficos, mismo mando a distancia.
 |---|---|
 | **Compatibilidad objetivo** | webOS 1.x · 2.x · 3.x/3.5 · 4.x · 5.x · 6.x y generaciones posteriores |
 | **ID de paquete** | `com.webosflux.xuptertv.fidelity` |
-| **Versión actual** | `3.0.4` |
+| **Versión actual** | `3.1.109` |
 | **Runtime** | Chromium (web app) + servicio Node del TV |
 | **Dependencias en el TV** | ninguna: FFmpeg viaja dentro del IPK |
 
@@ -52,15 +52,94 @@ misma disposición, mismos recursos gráficos, mismo mando a distancia.
 | Reproductor VOD (HLS/TS/MP4) | ✅ funcionando |
 | Audio y subtítulos reales del portal | ✅ selector en el panel y en «Ajuste de reproducir» |
 | Series: temporadas y episodios | ✅ navegador tipo Netflix dentro del reproductor |
-| «Modo fluido» (relay FFmpeg local) | ✅ por título; entrega fMP4 en todas las versiones de webOS |
+| «Modo fluido» (relay FFmpeg local) | ✅ por título; fMP4 en todas las versiones y rescate de audio sin imagen (H.264 → TS → Normal) |
+| Anti-lag en películas largas | ✅ detector de congelamiento del decodificador + hasta 6 rescates por título |
+| Letterbox | ✅ franjas de películas anchas/angostas en negro puro |
 | Audio y subtítulos | ✅ preferencia de audio por serie y selección de subtítulos |
 | DNS alterado por la operadora | ✅ DNS-over-HTTPS multi-resolvedor + diagnóstico |
-| TV en vivo con timestamps HLS absolutos | ✅ normalización y colchón de segmentos en 3.0.4 |
+| TV en vivo con timestamps HLS absolutos | ✅ normalización y colchón de segmentos desde 3.0.4 |
 | Modo desarrollador / instalación por IPK | ✅ |
 | DRM, geobloqueo, control parental del portal | ❌ fuera de alcance (no se elude nada) |
 
 Detalle fino de lo que falta en
 [`DIFERENCIAS_PENDIENTES.md`](webos/fidelity/DIFERENCIAS_PENDIENTES.md).
+
+## Novedades de la 3.1.109
+
+- **Se termina el cambio automático a Modo Fluido**: en webOS 4+ y modelos
+  modernos la app ya no se pasa sola a Fluido. Si Normal da imagen —aunque se vea
+  con tirones— se queda en Normal. Antes, un rescate automático la pasaba a Fluido
+  y el título quedaba en negro.
+- **El rescate automático se mantiene solo donde hace falta**: webOS 1/2/3 y
+  modelos UB/UF/UG/LF, que necesitan el relay para decodificar. Si en esas TVs
+  Normal da imagen, tampoco salta.
+- **El cambio de idioma ya no cambia de modo** en TVs modernas: avisa que esa TV
+  no puede cambiar el idioma en ese título.
+- **Diagnóstico → Ver Modo Fluido** agrega **«Motivo del modo actual»** y el
+  estado real del automático: `permitido (solo si Normal no da imagen)`,
+  `bloqueado` o `desactivado en esta TV (solo manual)`.
+
+## Novedades de la 3.1.108
+
+- **Modo Fluido «siempre activado» en un título**: se purgan una sola vez las
+  preferencias por título que dejaron las activaciones automáticas de versiones
+  anteriores. Ese valor le ganaba al ajuste global, por eso una misma película
+  abría siempre en Fluido aunque el ajuste estuviera en Normal.
+- **Si Modo Fluido no se puede resolver**, la app guarda Normal para ese título,
+  bloquea las reactivaciones automáticas y deja de mostrar «Fluido» mientras
+  reproduce por el camino Normal.
+- **Tras un fallo ya no se pierde el motivo**: el `errorText` del servicio se
+  muestra en el aviso y en Diagnóstico.
+- **Diagnóstico → Ver Modo Fluido** agrega el modo guardado del título, el ajuste
+  global y **«Último intento de abrir un título»** con el error exacto.
+
+## Novedades de la 3.1.107
+
+- **Diagnóstico → «Ver Modo Fluido»**: un botón nuevo que muestra al instante el
+  estado del relay, si `ffmpeg` es ejecutable en esa TV, su ruta, los módulos que
+  no cargaron y las últimas líneas del log. Antes había que generar el reporte
+  completo (red + sesión, hasta 45 s).
+- También indica si el **Modo Fluido automático quedó bloqueado** para el título
+  que se está viendo.
+
+## Novedades de la 3.1.106
+
+- **Modo Fluido deja de ser obligatorio.** La app forzaba y guardaba
+  `Modo Fluido = Sí` en las TVs que detectaba como antiguas; ese valor quedaba
+  como si fuera de fábrica y abría todos los títulos en Fluido. Ahora el ajuste
+  por defecto es **Normal** en todas las TVs y el valor forzado se restaura una
+  sola vez.
+- **No se reactiva solo.** Cuando el Modo Fluido automático falla en un título,
+  la app no lo vuelve a activar por su cuenta: queda en Normal y el espectador
+  lo prende a mano si quiere.
+
+## Novedades de la 3.1.105
+
+- **Modo Fluido no puede quedar en pantalla negra sin avanzar.** El vigilante de
+  arranque (15 s sin imagen) ahora se arma en **cada** intento, no una sola vez
+  por título. Antes, si el primer intento caía a Normal, el segundo intento del
+  relay quedaba sin vigilante y la pantalla se quedaba negra para siempre.
+- **Se corta el bucle Normal → Fluido → Normal.** Cuando el relay no arranca, el
+  título queda en Modo Normal y no se reactiva Modo Fluido solo.
+- Reportado en webOS 22 (7.6.0-1902) con una película H.265: el relay y FFmpeg
+  estaban sanos (fMP4 HEVC válido); el fallo era la lógica de rescate de la app.
+
+## Novedades de la 3.1.104
+
+- **Modo Fluido ya no rebota a Normal al instante.** El servicio podía responder
+  «ffmpeg no es ejecutable en esta TV» mientras todavía estaba verificando o
+  copiando el binario. Ahora espera y reintenta.
+- **Audio sin imagen corregido.** En varias TVs (sobre todo webOS 3.x) el fMP4
+  sonaba pero la pantalla quedaba negra. La app reintenta sola: primero pide
+  **H.264**, luego **MPEG-TS** y recién después vuelve a Normal.
+- **Menos lag en películas largas.** Si el decodificador nativo se congela con
+  red y buffer sanos, se reabre el flujo en la posición actual; hasta 6 rescates
+  por título en lugar de 2.
+- **Letterbox negro.** Las franjas de arriba/abajo de películas más anchas o
+  angostas que la pantalla ya no se ven grises.
+
+Historial completo y archivos IPK en
+[Releases](https://github.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/releases).
 
 ## Versiones y pruebas
 
@@ -70,13 +149,13 @@ Detalle fino de lo que falta en
 
 ## Capturas
 
-| TV en vivo · panel de canales | Categorías (38 columnas del portal) |
+| Inicio · Destacados | Películas (carrusel por categorías) |
 |---|---|
-| ![Panel de canales](docs/screenshots/live-panel.png) | ![Categorías](docs/screenshots/live-categories.png) |
+| ![Destacados](docs/screenshots/featured.jpg) | ![Películas](docs/screenshots/movies.jpg) |
 
-| Canales filtrados por «Deportes» | Búsqueda real |
+| TV en vivo · canales y favoritos | Ajustes · cuenta y diagnóstico |
 |---|---|
-| ![Deportes](docs/screenshots/live-panel-filtered.png) | ![Búsqueda](docs/screenshots/search.jpg) |
+| ![TV en vivo](docs/screenshots/live.jpg) | ![Ajustes](docs/screenshots/settings.jpg) |
 
 ## Funcionalidades
 
@@ -324,12 +403,17 @@ los entrecorta. El «Modo fluido» arranca un FFmpeg local que copia los streams
   serie lo mantiene entre episodios.
 - El modo Normal usa el proxy directo. El modo Fluido resuelve una URL local
   del relay y entrega **MP4 fragmentado** en todas las versiones de webOS.
+- Si el fMP4 entrega **audio sin imagen**, la app reintenta ese título pidiendo
+  H.264, después MPEG-TS y, solo si ninguno funciona, vuelve a Normal una vez.
+  Esto cubre TVs que aceptan el contenedor pero rechazan la pista de vídeo.
 - El audio se cambia a través del relay (`&a=<índice>`) porque el pipeline
-  nativo no permite cambiar de pista en caliente.
+  nativo no permite cambiar de pista en caliente; `start=` y `aac=1` también
+  funcionan en la variante MPEG-TS.
 - Si el relay no llega a estado reproducible en 15 segundos, la app vuelve una
   vez a Normal para evitar una pantalla negra.
 - Si FFmpeg no está o no es ejecutable, reinstala el IPK y revisa el paso 3 de
-  la instalación.
+  la instalación. El relay reutiliza la copia de `/tmp/xuper-ffmpeg` cuando ya
+  existe, lo que evita verificaciones lentas en TVs de 2016.
 
 Contrato que **no se debe romper** al tocar la app (está descrito en
 [`AGENTS.md`](AGENTS.md)): Normal usa el proxy directo; Modo Fluido usa

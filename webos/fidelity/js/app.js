@@ -1,6 +1,6 @@
 !(function () {
   "use strict";
-  var APP_VERSION = "3.1.102";
+  var APP_VERSION = "3.1.123";
   window.APP_VERSION = APP_VERSION;
   /* Iconos vectoriales inline: las fuentes de las TV webOS no incluyen
      glifos ★ ☆ ▶ ⚙ ➕ ni emoji, por eso se dibujan en SVG. */
@@ -13,9 +13,6 @@
   }
   function playSvg() {
     return '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M11 6.5l15 9.5-15 9.5z" fill="currentColor"/></svg>';
-  }
-  function plusSvg() {
-    return '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M16 6v20M6 16h20" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>';
   }
   function searchSvg() {
     return '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="14" cy="14" r="8.5" fill="none" stroke="currentColor" stroke-width="2.8"/><path d="M20.5 20.5L28 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
@@ -46,9 +43,6 @@
     return document.getElementById(e);
   }
   function a(e) {
-    if (e) for (; e.firstChild;) e.removeChild(e.firstChild);
-  }
-  function clearChildren(e) {
     if (e) for (; e.firstChild;) e.removeChild(e.firstChild);
   }
   function i(e, t, a, i, n) {
@@ -158,6 +152,10 @@
   var v = { loading: !1, source: "demo", error: null },
     f = { refreshing: !1, lastSync: 0, roots: 0, error: null },
     h = ["featured", "movies", "series", "anime", "kids", "free"];
+  /* v3.1.113 — Origen del catálogo que se está mostrando. El portal y el
+     respaldo MovieZone se veían idénticos en pantalla y no había forma de
+     saber por qué aparecía MovieZone; ahora se informa en el reporte. */
+  var xCatalogOrigin = { at: 0, total: 0, moviezone: 0 };
   function m(e) {
     if ("[object Array]" === Object.prototype.toString.call(e)) return e;
     if (!e) return [];
@@ -359,6 +357,9 @@
       seasons: e.seasons || [],
       moreAudio: void 0 !== e.moreAudio ? e.moreAudio : 0,
       moreSubtitle: void 0 !== e.moreSubtitle ? e.moreSubtitle : 0,
+      /* v3.1.113 — Conserva el origen del título ("moviezone" en el respaldo)
+         para poder informarlo en el reporte de soporte. */
+      source: S(e.source, ""),
       _portal:
         !0 === e.portal ||
         !0 === e._portal ||
@@ -831,6 +832,21 @@
     for (var r = 0; r < h.length; r++)
       for (var o = e[h[r]] || [], s = 0; s < o.length; s++)
         ((o[s].portal = !0), n(o[s]));
+    /* v3.1.113 — Registra de dónde salió el catálogo mostrado. */
+    var coTotal = 0,
+      coMz = 0;
+    for (var cr = 0; cr < h.length; cr++) {
+      var cl = e[h[cr]] || [];
+      for (var ci = 0; ci < cl.length; ci++) {
+        coTotal++;
+        "moviezone" === cl[ci].source && coMz++;
+      }
+    }
+    if (coTotal) {
+      ((xCatalogOrigin.at = Date.now()),
+        (xCatalogOrigin.total = coTotal),
+        (xCatalogOrigin.moviezone = coMz));
+    }
     if (a.length) {
       for (var l = [], d = 0; d < a.length; d++) {
         var c = t[a[d]];
@@ -999,6 +1015,20 @@
       retry.addEventListener("click", retry._activate);
       retry._catalogWired = !0;
     }
+  }
+  /* v3.1.113 — Describe en el reporte de soporte de dónde salió el catálogo
+     que el espectador está viendo. */
+  function catalogOriginText() {
+    var o = xCatalogOrigin;
+    if (!o || !o.total) return "sin datos en esta sesión";
+    return (
+      (o.moviezone
+        ? "respaldo MovieZone (" + o.moviezone + " de " + o.total + " títulos)"
+        : "portal XuperTV (" + o.total + " títulos)") +
+      " | actualizado hace " +
+      Math.max(0, Math.round((Date.now() - (o.at || 0)) / 1e3)) +
+      " s"
+    );
   }
   function H(e, t) {
     var a = e && e._seriesGroup ? e.id : null,
@@ -1170,6 +1200,12 @@
         group: "Aplicación",
       },
       {
+        id: "donations",
+        label: "Donaciones",
+        desc: "Apoyá el proyecto (Binance, PayPal, Bre-B)",
+        group: "Aplicación",
+      },
+      {
         id: "playback",
         label: "Configuración global",
         desc: "Subtítulos y preferencias",
@@ -1229,6 +1265,8 @@
         '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><path d="M16 14v8M16 10h.1"/></svg>',
       telegram:
         '<svg viewBox="0 0 32 32"><path d="M27 6L3 15l7 2.5L22 9l-9 10.5L13 27l4-5 6 3z"/></svg>',
+      donations:
+        '<svg viewBox="0 0 32 32"><path d="M16 27S4 20.5 4 12.8A6.8 6.8 0 0 1 16 8a6.8 6.8 0 0 1 12 4.8C28 20.5 16 27 16 27z"/></svg>',
     },
     X = {
       screen: "welcome",
@@ -1386,21 +1424,47 @@
         X.playback.hasOwnProperty(t) &&
           void 0 !== e[t] &&
           (X.playback[t] = e[t]);
-    /* Detección de televisores webOS 1.x / 2.x o modelos legacy (UF, UB, UG, LF)
-       que no decodifican HEVC dentro de MPEG-TS crudo. Por defecto en estas TVs
-       se activa Modo Fluido (fMP4) para que la imagen se vea sin pantalla negra. */
+    /* v3.1.108 — Modo Fluido YA NO es obligatorio ni se activa por defecto.
+       Las versiones 3.x forzaban y GUARDABAN streamMode = "smooth" en las TVs
+       detectadas como legacy; quedaba como si fuera el valor de fábrica y todo
+       título abría en Modo Fluido. Ahora el ajuste por defecto es Normal en
+       todas las TVs y Modo Fluido sólo se usa si el espectador lo elige (o si
+       la TV antigua no logra mostrar imagen, con el rescate puntual de abajo).
+       Si el valor forzado quedó guardado, se restaura Normal una sola vez. */
     try {
-      var ver = xWebosVersion();
-      var legacyModel = /^\d{2}(UB|UF|UG|LF)/i.test(String(panelInfo().modelName || ""));
-      var isLegacyTv = (ver > 0 && ver < 3) || legacyModel;
-      if (isLegacyTv && !localStorage.getItem("xuper_legacy_smooth_v1")) {
-        localStorage.setItem("xuper_legacy_smooth_v1", "1");
-        X.playback.streamMode = "smooth";
-        X.streamMode = "smooth";
-        K(G, X.playback);
-      } else if (!e && isLegacyTv) {
-        X.playback.streamMode = "smooth";
-        X.streamMode = "smooth";
+      if (localStorage.getItem("xuper_legacy_smooth_v1")) {
+        localStorage.removeItem("xuper_legacy_smooth_v1");
+        if ("smooth" === X.playback.streamMode) {
+          X.playback.streamMode = "normal";
+          X.streamMode = "normal";
+          K(G, X.playback);
+        }
+      }
+    } catch (e) { }
+    /* v3.1.108 — Purga las preferencias POR TÍTULO que quedaron en Modo Fluido
+       por las activaciones automáticas de versiones anteriores. En el registro
+       viejo no se puede distinguir una elección manual de una automática, así
+       que se borran solo los "true" una única vez; lo que el espectador elija
+       a partir de ahora sí se respeta. Esto es lo que hacía que un título
+       concreto "siempre" abriera en Modo Fluido aunque el ajuste global fuese
+       Normal. */
+    try {
+      if (!localStorage.getItem("xuper_smooth_modes_purged_v1")) {
+        localStorage.setItem("xuper_smooth_modes_purged_v1", "1");
+        var rawModes = localStorage.getItem("xuper_stream_modes_v1");
+        if (rawModes) {
+          var parsedModes = JSON.parse(rawModes),
+            keptModes = {},
+            mk;
+          for (mk in parsedModes)
+            parsedModes.hasOwnProperty(mk) &&
+              !0 !== parsedModes[mk] &&
+              (keptModes[mk] = parsedModes[mk]);
+          localStorage.setItem(
+            "xuper_stream_modes_v1",
+            JSON.stringify(keptModes)
+          );
+        }
       }
     } catch (e) { }
     /* Migración: las versiones anteriores guardaban subtitle=true por defecto.
@@ -2280,19 +2344,6 @@
       );
     };
   }
-  function bindMagicTextInput(e) {
-    if (!e) return;
-    e._activate = function () {
-      rt(e);
-      try {
-        e.focus();
-        e.setSelectionRange && e.setSelectionRange(e.value.length, e.value.length);
-      } catch (t) { }
-    };
-    e.onclick = function () {
-      return (e._activate(), !0);
-    };
-  }
   function ut(e) {
     var t = e.keyCode || e.which,
       a = e.key || "",
@@ -2785,9 +2836,9 @@
       var r = t("screen-home");
       r && r.classList.add("is-rail-open");
     } catch (e) { }
-    /* Aviso de bienvenida con el canal oficial de Telegram: una sola vez por
-       televisor, cuando la app ya está en Home. */
-    setTimeout(maybeShowTelegramNotice, 1800);
+    /* Avisos de bienvenida: canal oficial de Telegram y donaciones
+       voluntarias, una sola vez por televisor, cuando la app ya está en Home. */
+    setTimeout(scheduleStartNotices, 1800);
   }
   function baseSeriesTitle(t) {
     if (!t) return "";
@@ -3613,25 +3664,6 @@
       })();
     }, wait);
   }
-  function St(e) {
-    if ("home" === X.screen) {
-      var t = n(e, ".home-page");
-      return !(!t || !t.classList.contains("is-current"));
-    }
-    if ("search" === X.screen) {
-      var a = n(e, ".search-results"),
-        i = n(e, ".search-hot");
-      return !!(
-        (a && a.classList.contains("is-active")) ||
-        (i && !i.classList.contains("is-hidden"))
-      );
-    }
-    if ("detail" === X.screen) {
-      var r = n(e, "#screen-detail");
-      return !(!r || !r.classList.contains("is-active"));
-    }
-    return !1;
-  }
   /* Los rieles muestran hasta 10 tarjetas (MAX_RAIL). El recorte horizontal
      original cargaba solo una pantalla, así que la mitad derecha de la fila
      se veía con el mismo placeholder genérico. Se prefetchan dos pantallas
@@ -3657,6 +3689,62 @@
       left > scroll + railImageWindow(viewportWidth) + 400
     );
   }
+  /* v3.1.115 — Carátulas por el proxy local cuando la imagen directa falla.
+     En varias redes el DNS del operador devuelve NXDOMAIN o datos envenenados
+     para los hosts de imágenes del portal (el mismo bloqueo que el vídeo ya
+     esquiva con DoH). El <img> usa el resolver nativo de la TV, así que aquí
+     se reintenta una sola vez por el proxy del servicio (DoH + IP directa).
+     No toca reproducción ni el riel: sólo cambia el src de la imagen. */
+  var xImgProxyCache = {};
+  function xPosterProxyFallback(img, onGiveUp) {
+    if (!img) return !1;
+    var original = img.getAttribute("data-poster-src") || "";
+    if (!/^https?:\/\//i.test(original)) return !1;
+    var cached = xImgProxyCache[original];
+    if (cached) {
+      /* Al desalojar y recargar un riel, loadImg() vuelve a poner la URL
+         directa: se reapunta a la copia ya resuelta sin pedirla otra vez. */
+      if (img.src === cached) return !1;
+      img.src = cached;
+      return !0;
+    }
+    if (img._proxyPending) return !0;
+    img._proxyPending = !0;
+    P("imageProxy", { url: original }, function (err, res) {
+      img._proxyPending = !1;
+      if (!err && res && !1 !== res.returnValue && res.url) {
+        var keys = Object.keys(xImgProxyCache);
+        if (keys.length > 300) delete xImgProxyCache[keys[0]];
+        xImgProxyCache[original] = res.url;
+        img.src = res.url;
+        return;
+      }
+      if (onGiveUp) onGiveUp();
+    });
+    return !0;
+  }
+  function wirePosterFailover(img, card, goldItem, gold) {
+    var giveUp = function () {
+      img.style.display = "none";
+      if (card) {
+        card.classList.add("is-img-error");
+        if (gold) addGoldPosterFallback(card, goldItem);
+      }
+    };
+    img.onerror = function () {
+      if (
+        this.src &&
+        0 === this.src.indexOf("https://") &&
+        !this._httpFallback
+      ) {
+        this._httpFallback = !0;
+        this.src = this.src.replace("https://", "http://");
+        return;
+      }
+      if (xPosterProxyFallback(this, giveUp)) return;
+      giveUp();
+    };
+  }
   function addGoldPosterFallback(card, item) {
     if (!card || card.querySelector(".p-fallback")) return;
     var title = String(
@@ -3681,22 +3769,7 @@
     if (t && t.poster) {
       var d = e("img", "p-img");
       (d.setAttribute("data-poster-src", t.poster),
-        (d.onerror = function () {
-          if (
-            this.src &&
-            0 === this.src.indexOf("https://") &&
-            !this._httpFallback
-          )
-            return (
-              (this._httpFallback = !0),
-              void (this.src = this.src.replace("https://", "http://"))
-            );
-          this.style.display = "none";
-          if (l) {
-            l.classList.add("is-img-error");
-            s.gold && addGoldPosterFallback(l, t);
-          }
-        }),
+        wirePosterFailover(d, l, t, !!(s && s.gold)),
         l.appendChild(d));
     } else if (s.gold) {
       addGoldPosterFallback(l, t);
@@ -4913,7 +4986,10 @@
       fallbackFocus: function () {
         return X.focus || firstFocusable();
       },
-      onClose: telegramMarkSeen,
+      onClose: function () {
+        telegramMarkSeen();
+        setTimeout(maybeShowDonationsNotice, 600);
+      },
     });
   }
   function maybeShowTelegramNotice() {
@@ -4930,6 +5006,71 @@
     }
     openTelegramDialog();
   }
+  /* Aviso de donaciones voluntarias: una sola vez por televisor y accesible
+     siempre desde Ajustes. Va después del aviso de Telegram para no apilar
+     dos modales al mismo tiempo. */
+  var DONATIONS_SEEN_KEY = "xuper_donations_notice_v1",
+    donationsNoticeTries = 0;
+  function donationsIsSeen() {
+    try {
+      return !!localStorage.getItem(DONATIONS_SEEN_KEY);
+    } catch (e) {
+      return false;
+    }
+  }
+  function donationsMarkSeen() {
+    try {
+      localStorage.setItem(DONATIONS_SEEN_KEY, "1");
+    } catch (e) { }
+  }
+  function openDonationsDialog() {
+    var el = t("dialog-donaciones");
+    if (!el || !window.DialogManager) return;
+    if (window.DialogManager.isOpen("donationsDialog")) return;
+    /* Un televisor no puede abrir el enlace de pago: el QR es el camino real.
+       La X va primero en el orden de foco para que un simple OK cierre el
+       aviso aunque el botón grande quede fuera de vista. */
+    var closeBtn = el.querySelector("#don-btn-close"),
+      xBtn = el.querySelector("#don-btn-x"),
+      closeDialog = function () {
+        window.DialogManager.close("donationsDialog");
+      };
+    if (closeBtn) {
+      closeBtn._activate = closeDialog;
+      closeBtn.onclick = closeDialog;
+    }
+    if (xBtn) {
+      xBtn._activate = closeDialog;
+      xBtn.onclick = closeDialog;
+    }
+    window.DialogManager.open("donationsDialog", el, {
+      returnFocus: X.focus,
+      initialFocus: xBtn || closeBtn,
+      fallbackFocus: function () {
+        return X.focus || firstFocusable();
+      },
+      onClose: donationsMarkSeen,
+    });
+  }
+  function maybeShowDonationsNotice() {
+    if (donationsIsSeen()) return;
+    if ("home" !== X.screen) return;
+    if (window.DialogManager && window.DialogManager.isOpen()) {
+      if (donationsNoticeTries < 3) {
+        donationsNoticeTries++;
+        setTimeout(maybeShowDonationsNotice, 6000);
+      }
+      return;
+    }
+    openDonationsDialog();
+  }
+  function scheduleStartNotices() {
+    /* Primero el canal oficial; recién al cerrarlo se ofrece el aviso de
+       donaciones. Si Telegram ya se vio, las donaciones salen directo. */
+    if (telegramIsSeen()) maybeShowDonationsNotice();
+    else maybeShowTelegramNotice();
+  }
+
   var ta = [
     "https://raw.githubusercontent.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/main/version.json",
     "https://raw.githubusercontent.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/feature/catalog-webos-compat/version.json",
@@ -5422,19 +5563,7 @@
     if (d) {
       var c = e("img", "bento-img");
       (c.setAttribute("data-poster-src", d),
-        (c.onerror = function () {
-          if (
-            this.src &&
-            0 === this.src.indexOf("https://") &&
-            !this._httpFallback
-          )
-            return (
-              (this._httpFallback = !0),
-              void (this.src = this.src.replace("https://", "http://"))
-            );
-          this.style.display = "none";
-          if (l) l.classList.add("is-img-error");
-        }),
+        wirePosterFailover(c, l, t, !1),
         l.appendChild(c));
     }
     return (
@@ -5931,14 +6060,7 @@
       if (itemData.poster) {
         var img = e("img", "p-img");
         img.setAttribute("data-poster-src", itemData.poster);
-        img.onerror = function () {
-          if (this.src && 0 === this.src.indexOf("https://") && !this._httpFallback) {
-            this._httpFallback = !0;
-            return void (this.src = this.src.replace("https://", "http://"));
-          }
-          this.style.display = "none";
-          if (card) card.classList.add("is-img-error");
-        };
+        wirePosterFailover(img, card, itemData, !1);
         card.appendChild(img);
       }
       card.appendChild(e("div", "p-shade"));
@@ -6030,7 +6152,10 @@
       var modeText = "live" === X.playerMode
         ? "TV en Vivo (HLS)"
         : ("smooth" === X.streamMode || "relay" === X.streamMode)
-          ? "Modo Fluido (fMP4 Relay 8787)"
+          /* v3.1.123 — El contenedor real del relay, no una etiqueta fija.
+             Antes decía siempre "fMP4 Relay" aunque la app pidiera MPEG-TS,
+             y eso confundía el diagnóstico. */
+          ? "Modo Fluido (" + ("ts" === _r() ? "MPEG-TS" : "fMP4") + " Relay 8787)"
           : "Normal (Proxy Directo)";
 
       var bufSec = 0;
@@ -6338,14 +6463,7 @@
         if (it.poster) {
           var pImg = e("img", "p-img");
           pImg.setAttribute("data-poster-src", it.poster);
-          pImg.onerror = function () {
-            if (this.src && 0 === this.src.indexOf("https://") && !this._httpFallback) {
-              this._httpFallback = !0;
-              this.src = this.src.replace("https://", "http://");
-              return;
-            }
-            this.style.display = "none";
-          };
+          wirePosterFailover(pImg, card, it, !1);
           card.appendChild(pImg);
         }
 
@@ -8349,6 +8467,10 @@
               openTelegramDialog();
               return;
             }
+            if ("donations" === j[e].id) {
+              openDonationsDialog();
+              return;
+            }
             Ua(e, !0);
           };
         })(r)),
@@ -8564,13 +8686,19 @@
         ),
           t.appendChild(i(e("div", "sp-hr"), 0, 168, 1478, 1)));
         var n = e("div", "dg-btn focusable", "Analizar red");
-        i(n, 52, 188, 280, 60);
+        i(n, 52, 188, 232, 60);
         var r = e("div", "dg-btn dg-report-btn focusable", "Generar reporte");
-        i(r, 346, 188, 320, 60);
+        i(r, 296, 188, 268, 60);
         var q = e("div", "dg-btn dg-report-btn focusable", "Ver TV en vivo");
-        i(q, 680, 188, 300, 60);
+        i(q, 576, 188, 244, 60);
+        /* v3.1.108 — Diagnóstico de Modo Fluido visible de un vistazo: no hace
+           falta generar el reporte completo (que consulta la red y tarda hasta
+           45 s). Este botón pide solo `ping`, que devuelve el estado del relay,
+           la ruta y la copia de ffmpeg, y las últimas líneas del log. */
+        var qs = e("div", "dg-btn dg-report-btn focusable", "Ver Modo Fluido");
+        i(qs, 832, 188, 268, 60);
         var btnReset = e("div", "dg-btn dg-report-btn focusable", "Nueva Identidad");
-        i(btnReset, 994, 188, 300, 60);
+        i(btnReset, 1112, 188, 268, 60);
         var o = e("div", "dg-summary", 'Pulsa "Analizar red" para empezar.');
         i(o, 52, 262, 1380, 64);
         var s = e("div", "dg-head");
@@ -8710,6 +8838,185 @@
               8e3
             );
           }),
+          (qs._activate = function () {
+            var lines = [];
+            lines.push("MODO FLUIDO (relay FFmpeg)");
+            lines.push("Version: " + APP_VERSION);
+            /* v3.1.122 — Sin la versión detectada y el contenedor previsto no
+               se puede diagnosticar nada de Modo Fluido en TVs nuevas, donde
+               el dato caía en 0 y elegía el contenedor equivocado. */
+            lines.push(
+              "TV: webOS " +
+              (xWebosVersion() || "no informa") +
+              " | contenedor previsto: " +
+              _r()
+            );
+            lines.push(
+              "Ahora: " +
+              (X.playerMode || "sin reproduccion") +
+              " | modo " +
+              (X.streamMode || "normal") +
+              (X.streamError ? " | error " + Ka(X.streamError) : "")
+            );
+            try {
+              lines.push(
+                "Titulo: " +
+                Ka(
+                  (X.playerItem &&
+                    (X.playerItem.title || X.playerItem.name || X.playerItem.id)) ||
+                  "ninguno"
+                )
+              );
+            } catch (e) { }
+            lines.push(
+              "Modo Fluido automatico en este titulo: " +
+              (!xSmoothAutoAllowed()
+                ? xSmoothAutoBlocked()
+                  ? "bloqueado (quedo en Normal)"
+                  : "desactivado en esta TV (solo manual)"
+                : "permitido (solo si Normal no da imagen)")
+            );
+            lines.push(
+              "Motivo del modo actual: " + xSmoothReasonText()
+            );
+            if (xSmoothExit)
+              lines.push(
+                "Ultima salida de Modo Fluido: " +
+                  Ka(xSmoothExit.reason) +
+                  " | contenedor: " +
+                  Ka(xSmoothExit.container || "-") +
+                  " | videoWidth=" +
+                  (xSmoothExit.width || 0) +
+                  " cuadros=" +
+                  (xSmoothExit.frames < 0 ? "no informa" : xSmoothExit.frames) +
+                  " bytesVideo=" +
+                  (xSmoothExit.bytes < 0 ? "no informa" : xSmoothExit.bytes) +
+                  " | hace " +
+                  Math.max(
+                    0,
+                    Math.round((Date.now() - (xSmoothExit.at || 0)) / 1e3)
+                  ) +
+                  " s"
+              );
+            /* Modo guardado del título: es lo que decidía abrir en Fluido
+               aunque el ajuste global fuese Normal. */
+            try {
+              var smKey = Sn(X.playerItem);
+              lines.push(
+                "Modo guardado de este titulo: " +
+                (smKey && Object.prototype.hasOwnProperty.call(Cn, smKey)
+                  ? Cn[smKey]
+                    ? "Fluido"
+                    : "Normal"
+                  : "sin preferencia (usa el ajuste global)")
+              );
+            } catch (e) { }
+            lines.push(
+              "Ajuste global de reproduccion: " +
+              (X.playback && X.playback.streamMode === "smooth"
+                ? "Fluido"
+                : "Normal")
+            );
+            lines.push("");
+            lines.push("Ultimo intento de abrir un titulo:");
+            if (!xLastResolve) lines.push("  (sin intentos en esta sesion)");
+            else {
+              lines.push(
+                "  modo pedido: " +
+                Ka(xLastResolve.mode) +
+                " | relay: " +
+                (xLastResolve.relay ? "si" : "no") +
+                " | contenedor: " +
+                Ka(xLastResolve.container || "-") +
+                (xLastResolve.reason
+                  ? " | motivo: " + xSmoothReasonText()
+                  : "") +
+                (xLastResolve.retry ? " | reintento Normal" : "")
+              );
+              lines.push(
+                "  resultado: " +
+                (xLastResolve.ok ? "resuelto" : "FALLO") +
+                (xLastResolve.url ? " | reproductor: " + Ka(xLastResolve.url) : "") +
+                " | hace " +
+                Math.max(
+                  0,
+                  Math.round((Date.now() - (xLastResolve.at || 0)) / 1e3)
+                ) +
+                " s"
+              );
+              if (xLastResolve.error)
+                lines.push("  error: " + Ka(xLastResolve.error));
+            }
+            lines.push("");
+            P(
+              "ping",
+              {},
+              function (err, data) {
+                if (err) lines.push("Servicio: " + Ka(err));
+                else if (!data) lines.push("Servicio: sin respuesta");
+                else {
+                  lines.push(
+                    "Servicio: v" +
+                    Ka(data.version || "?") +
+                    " | Node " +
+                    Ka(data.node || "?") +
+                    " | " +
+                    Ka(data.platform || "?")
+                  );
+                  lines.push(
+                    "ffmpeg: " +
+                    (data.relayAvailable ? "disponible" : "NO ejecutable en esta TV") +
+                    (data.ffmpegPath ? " | " + Ka(data.ffmpegPath) : "")
+                  );
+                  var le = data.loadErrors || [];
+                  if (le.length) {
+                    lines.push("Modulos que no cargaron:");
+                    for (var li = 0; li < le.length && li < 8; li++) {
+                      var lx = le[li] || {};
+                      lines.push(
+                        "  " + Ka(lx.module || "?") + ": " + Ka(lx.message || "?")
+                      );
+                    }
+                  }
+                  var rl = data.relayState;
+                  if (rl) {
+                    lines.push(
+                      "Relay: " +
+                      Ka(rl.state || "?") +
+                      (rl.error ? " (" + Ka(rl.error) + ")" : "") +
+                      (rl.running ? " | activo" : " | detenido")
+                    );
+                    if (rl.tmp) lines.push("Copia temporal: " + Ka(rl.tmp));
+                    var rlog = rl.log || [];
+                    lines.push("");
+                    lines.push("Ultimos eventos del relay:");
+                    if (!rlog.length)
+                      lines.push(
+                        "  (vacio) Todavia no se pidio Modo Fluido en esta sesion."
+                      );
+                    for (var ri = 0; ri < rlog.length; ri++)
+                      lines.push("  " + Ka(rlog[ri]));
+                  } else {
+                    lines.push(
+                      "El servicio no informa estado del relay (modulo ffmpeg-relay sin cargar)."
+                    );
+                  }
+                }
+                lines.push("");
+                lines.push(
+                  "Foto de esta pantalla = lo que necesito para ver por que no arranca."
+                );
+                var box = e("div", "dg-report", lines.join("\n"));
+                while (l.firstChild) l.removeChild(l.firstChild);
+                (l.appendChild(box),
+                  (o.className = "dg-summary ok"),
+                  (o.textContent =
+                    "Diagnostico de Modo Fluido listo. Toma una foto de esta pantalla."),
+                  rt(qs));
+              },
+              12e3
+            );
+          }),
           (btnReset._activate = function () {
             (o.className = "dg-summary"),
               (o.textContent = "Restableciendo identidad y renovando sesión...");
@@ -8789,6 +9096,7 @@
                     t.push("Sesión: " + Ya(i.session)),
                     t.push("TV en vivo: " + Ya(i.live)),
                     t.push("Películas/series: " + Ya(i.vod)),
+                    t.push("Catálogo: " + catalogOriginText()),
                     t.push(
                       "Reproductor: " +
                       (X.playerMode || "sin reproducción") +
@@ -8959,6 +9267,7 @@
           t.appendChild(n),
           t.appendChild(r),
           t.appendChild(q),
+          t.appendChild(qs),
           t.appendChild(btnReset),
           t.appendChild(o),
           t.appendChild(s),
@@ -9912,24 +10221,6 @@
                 }, 900)))
               : Re.classList.remove("is-active")));
   }
-  function li(e) {
-    if (xe) {
-      var t = xe.duration;
-      (isNaN(t) || t <= 0) && (t = 86400);
-      var a = xe.currentTime || 0,
-        i = Math.max(0, Math.min(t, a + e));
-      try {
-        xe.currentTime = i;
-      } catch (e) { }
-      ("live" === X.playerMode &&
-        ((liveGuardUntil = Date.now() + 8e3),
-          (liveGuardLastTime = i),
-          (liveGuardLastWall = Date.now())),
-        oi(i, xe.duration),
-        pi(),
-        si(e > 0 ? "forward" : "backward"));
-    }
-  }
   function di() {
     if (xe)
       if (xe.paused) {
@@ -10279,8 +10570,12 @@
   /* Aplica un modo a un título, lo recuerda y rearma los rescates automáticos. */
   function setTitleMode(item, smooth) {
     X.streamMode = smooth ? "smooth" : "normal";
+    xSmoothReason = smooth ? "manual" : "";
     xRememberTitleMode(item, smooth);
     smoothFallbackKey = "";
+    smoothTsRetryKey = "";
+    smoothSeekRetryKey = "";
+    X.relayTs = !1;
     xrKey = "";
     xr = !1;
   }
@@ -10293,6 +10588,55 @@
     xSaveStreamModes();
   }
   var wn = "";
+  /* Último intento de abrir un título: qué modo se pidió, si el servicio
+     resolvió y con qué error exacto. Se muestra en Diagnóstico → Ver Modo
+     Fluido, porque antes el fallo de resolveSmooth se perdía en un aviso
+     genérico y la app seguía diciendo "modo smooth" sin relay. */
+  var xLastResolve = null;
+  /* Títulos cuyo Modo Fluido automático ya falló en esta sesión. Todas las
+     activaciones automáticas (pantalla negra, error del reproductor) consultan
+     este registro: una vez que el relay no arrancó para un título, la app no
+     vuelve a forzar Modo Fluido sola. El espectador puede activarlo a mano. */
+  var xSmoothAutoFailed = {};
+  function xSmoothAutoKey() {
+    return Ln(X.playerItem) || Sn(X.playerItem) || "";
+  }
+  function xSmoothAutoBlocked() {
+    var k = xSmoothAutoKey();
+    return !!k && !0 === xSmoothAutoFailed[k];
+  }
+  function xMarkSmoothAutoFailed() {
+    var k = xSmoothAutoKey();
+    k && (xSmoothAutoFailed[k] = !0);
+  }
+  /* v3.1.109 — Por qué se entró en Modo Fluido: "manual" si lo eligió el
+     espectador, o el rescate automático que lo pidió. Se muestra en
+     Diagnóstico y evita adivinar por qué la app cambió de modo sola. */
+  var xSmoothReason = "";
+  function xSmoothReasonText() {
+    return "manual" === xSmoothReason
+      ? "elegido a mano"
+      : "auto_error" === xSmoothReason
+        ? "automático por error del reproductor"
+        : "auto_novideo" === xSmoothReason
+          ? "automático porque Normal no dio imagen"
+          : "auto_audio" === xSmoothReason
+            ? "automático por cambio de idioma"
+            : "sin registrar";
+  }
+  /* Modo Fluido automático SOLO en TVs que no decodifican HEVC dentro de
+     MPEG-TS de forma fiable (webOS 1/2/3 y modelos UB/UF/UG/LF). En webOS 4+ el
+     reproductor nativo siempre muestra imagen: si el espectador eligió Normal,
+     la app no debe cambiarlo sola. Reportado en webOS 22: la película arrancaba
+     en Normal, el rescate la pasaba a Fluido y ahí quedaba en negro. */
+  function xSmoothAutoAllowed() {
+    if (xSmoothAutoBlocked()) return !1;
+    try {
+      return xIsLegacyTv();
+    } catch (e) {
+      return !1;
+    }
+  }
   function Sn(e) {
     if (!e) return "";
     if (x(e))
@@ -10306,9 +10650,12 @@
   function xn(e) {
     var t = Sn(e);
     t && Cn.hasOwnProperty(t)
-      ? (X.streamMode = Cn[t] ? "smooth" : "normal")
-      : (X.streamMode =
-        "smooth" === X.playback.streamMode ? "smooth" : "normal");
+      ? ((X.streamMode = Cn[t] ? "smooth" : "normal"),
+        (xSmoothReason = Cn[t] ? "manual" : ""))
+      : ((X.streamMode =
+        "smooth" === X.playback.streamMode ? "smooth" : "normal"),
+        (xSmoothReason =
+          "smooth" === X.streamMode ? "manual" : ""));
   }
   function Tn(e, t) {
     setTitleMode(e, t);
@@ -10413,9 +10760,6 @@
         break;
       }
     return n >= 0 ? n : 0;
-  }
-  function In(e) {
-    return preferredAudioIndex(e);
   }
   function En(e) {
     for (var t = [], a = (e && e.subtitles) || [], i = 0; i < a.length; i++)
@@ -11570,11 +11914,17 @@
       } else sr();
     else if (rr(e)) {
       ((Gi = Date.now() + 5e3), jr("Idioma cambiado"));
+    } else if (!xSmoothAutoAllowed()) {
+      /* En TVs donde Normal siempre muestra imagen (webOS 4+), la app no debe
+         saltar sola a Modo Fluido: se avisa que esta TV no cambia el idioma en
+         este título en lugar de cambiar de modo. */
+      jr("Esta TV no puede cambiar el idioma en este título");
     } else {
       /* Si la TV no soporta conmutar audio nativo en Modo Normal, se activa
          Modo Fluido con la pista de audio seleccionada para que el relay
          entregue el stream remultiplexado en español/idioma elegido. */
       jr("Activando Modo Fluido para idioma " + (nr(n) || "seleccionado") + "…");
+      xSmoothReason = "auto_audio";
       X.streamMode = "smooth";
       sr();
     }
@@ -11636,11 +11986,23 @@
       a && a[1] && (e = a[1]);
     }
     if (!e && navigator && navigator.userAgent) {
-      /Chrome\/38\./i.test(navigator.userAgent)
-        ? (e = "3.0")
-        : /Chrome\/53\./i.test(navigator.userAgent)
-          ? (e = "3.5")
-          : /Chrome\/68\./i.test(navigator.userAgent) && (e = "4.0");
+      var ua = String(navigator.userAgent);
+      if (/Chrome\/38\./i.test(ua)) e = "3.0";
+      else if (/Chrome\/53\./i.test(ua)) e = "3.5";
+      else {
+        /* v3.1.122 — En webOS 6/7 `webOS.systemInfo` es una función (no un
+           objeto con .version) y `PalmSystem.deviceInfo` no siempre trae
+           platformVersion; el UA tampoco escribe "Web0S/6.6". La versión
+           quedaba en 0 y la app trataba la TV como webOS 1/2/3: elegía fMP4
+           (audio sin imagen en paneles que solo demuxan TS) y aplicaba topes
+           de calidad legacy. Se deduce del motor Chromium, que sí viene
+           siempre, tomando el límite inferior de cada rama. */
+        var cm = /Chrome\/(\d+)/i.exec(ua);
+        var cmMajor = cm ? parseInt(cm[1], 10) : 0;
+        if (cmMajor >= 87) e = "7.0";
+        else if (cmMajor >= 79) e = "6.0";
+        else if (cmMajor >= 68) e = "4.0";
+      }
     }
     var i = parseFloat(e);
     return (Tr = isNaN(i) ? 0 : i);
@@ -11725,9 +12087,12 @@
     if (xe) {
       var e = br ? Cr + (xe.currentTime || 0) : xe.currentTime || 0,
         t = X.playerItem;
+      /* v3.1.117 — Marca que esta reapertura es en una posición buscada. */
+      xSmoothSeekRestart = e > 3 ? Date.now() : 0;
       (zr(),
         jr("Cambiando reproductor…"),
         Qr(t, function (t) {
+          xSmoothSeekRestart = 0;
           if (t) {
             if (-1 !== t.indexOf(":8787/s/")) {
               var a = xRelayUrl(t, e, Xi ? "a=" + Xi : "");
@@ -12779,7 +13144,33 @@
        poder rearmarse en el siguiente título (antes quedaba desactivado para
        toda la sesión y el segundo intento se quedaba en "Conectando"). */
     xrKey = "",
-    smoothFallbackKey = "";
+    smoothFallbackKey = "",
+    /* v3.1.115 — Título para el que ya se reintentó Modo Fluido en MPEG-TS
+       tras un error del fMP4. Evita reintentos en bucle, pero permite caer a
+       Normal si el TS también falla. */
+    smoothTsRetryKey = "",
+    /* v3.1.117 — Título+posición para el que ya se reintentó el relay tras un
+       seek que no arrancó en el tiempo. En TVs legacy (webOS 1/2/3) Modo
+       Normal NO puede saltar dentro de un MPEG-TS progresivo: caer a Normal
+       ahí reiniciaba la película desde 0 (reportado en webOS 2.2.3 al
+       adelantar y al continuar una película empezada). Se reintenta el relay
+       una sola vez en la MISMA posición antes de rendirse. */
+    smoothSeekRetryKey = "";
+  /* v3.1.117 — Momento en que sr() reabre el relay en una posición (>3 s).
+     Mientras esté activo, Qr() no aplica el atajo legacy "H.264 720p → Modo
+     Normal": ese atajo reiniciaba en 0 el seek y la reanudación porque el
+     reproductor nativo legacy no puede saltar dentro del MPEG-TS. */
+  var xSmoothSeekRestart = 0;
+  /* Rescate cuando Modo Fluido entrega AUDIO SIN IMAGEN (reportado en varias
+     TVs, sobre todo webOS 3.x: se escucha pero la pantalla queda negra). Se
+     reintenta por pasos: 0 pedir H.264, 1 pedir MPEG-TS, 2 rendirse a Normal. */
+  var xvNoVideoKey = "",
+    xvNoVideoTry = 0;
+  /* v3.1.115 — Última salida automática de Modo Fluido: qué se detectó y con
+     qué medidas. Se muestra en Diagnóstico → Ver Modo Fluido para distinguir
+     "de verdad no había imagen" de un contador de cuadros roto que apagaba el
+     modo a los pocos segundos. */
+  var xSmoothExit = null;
   /* URL del relay Modo Fluido (/s/<token>.mp4) con sus parámetros:
      - start=<s>: reanudar en una posición (el relay hace -ss).
      - aac=1: transcodifica el audio con aresample=async=1 (corrige la deriva
@@ -12787,7 +13178,7 @@
      - extra: pares adicionales ya serializados (p. ej. "a=2").
      Devuelve la URL tal cual si no es del relay. */
   function xRelayUrl(base, startAt, extra) {
-    if (!/127\.0\.0\.1:8787\/s\//.test(String(base || ""))) return base;
+    if (!/127\.0\.0\.1:8787\/[st]\//.test(String(base || ""))) return base;
     var params = [];
     if (startAt > 0) params.push("start=" + Math.floor(startAt));
     if (vodAacForced) params.push("aac=1");
@@ -12796,15 +13187,69 @@
     return base + (base.indexOf("?") >= 0 ? "&" : "?") + params.join("&");
   }
   function _r() {
-    xWebosVersion();
-    /* Modo Fluido usa siempre fMP4 (igual que XuperMH): el pipeline nativo de
-       webOS 1/2/3 no demuxa de forma fiable el MPEG-TS crudo y dejaba la
-       pantalla en negro. El Modo Normal no pasa por aquí. */
+    var ver = xWebosVersion();
+    /* v3.1.116 — En webOS 4+ el decodificador nativo reproduce MPEG-TS con
+       HEVC sin problema: es exactamente el mismo formato que entrega Modo
+       Normal en esa TV. El fMP4+HEVC, en cambio, se rechaza a los pocos
+       segundos (MEDIA_ERR_DECODE) en varios paneles, y el reintento tardío a
+       TS no llegaba a tiempo. Ahí se arranca directamente en TS.
+       Las TVs webOS 1/2/3 conservan fMP4 (igual que XuperMH): su pipeline
+       nativo no demuxa de forma fiable el MPEG-TS crudo y dejaba la pantalla
+       en negro. Si el contenedor elegido falla, el reintento simétrico prueba
+       el otro antes de volver a Modo Normal. Modo Normal no pasa por aquí. */
+    if (X.relayTs) return "ts";
+    if (ver >= 4) return "ts";
     return "mp4";
   }
   /* Cuadros descartados por el decodificador. En webOS 3.x y anteriores el
      contador vive en webkitDroppedFrameCount; de webOS 4 en adelante lo
      expone getVideoPlaybackQuality(). Devuelve -1 si la TV no lo informa. */
+  function xDecodedFrames() {
+    if (!xe) return -1;
+    /* v3.1.112 — Se consultan AMBOS contadores y se devuelve el mayor. En
+       varias TVs webOS 4+ `webkitDecodedFrameCount` existe pero se queda en 0
+       aunque la imagen se decodifique bien; leerlo primero hacía que el
+       vigilante diera el Modo Fluido por muerto y lo apagara solo. Con el
+       máximo, un contador roto no oculta al que sí informa cuadros. */
+    var a = -1,
+      b = -1;
+    try {
+      if ("number" === typeof xe.webkitDecodedFrameCount)
+        a = xe.webkitDecodedFrameCount;
+      if (xe.getVideoPlaybackQuality) {
+        var q = xe.getVideoPlaybackQuality();
+        if (q && "number" === typeof q.totalVideoFrames)
+          b = q.totalVideoFrames;
+      }
+    } catch (e) { }
+    return a > b ? a : b;
+  }
+  /* Bytes de vídeo decodificados. En webOS 4+ (Chromium) es la señal más fiable
+     de que el decodificador saca imagen aunque el contador de cuadros informe
+     0 por un fallo de la plataforma. Devuelve -1 si la TV no lo expone. */
+  function xVideoDecodedBytes() {
+    if (!xe) return -1;
+    try {
+      if ("number" === typeof xe.webkitVideoDecodedByteCount)
+        return xe.webkitVideoDecodedByteCount;
+    } catch (e) { }
+    return -1;
+  }
+  /* v3.1.115 — "Sin imagen" de verdad: sólo cuando NINGUNA señal acredita
+     vídeo (ni ancho, ni cuadros, ni bytes decodificados). Antes bastaba un
+     contador de cuadros en 0 —roto en varias TVs webOS 4+— para expulsar al
+     espectador de Modo Fluido a los pocos segundos de estar viéndose bien. */
+  function xSmoothHasNoImage() {
+    if (!xe) return !1;
+    var bytes = xVideoDecodedBytes();
+    if (bytes > 0) return !1;
+    if ((xe.videoWidth || 0) > 0) {
+      var fr = xDecodedFrames();
+      if (fr < 0) return bytes >= 0 && 0 === bytes;
+      return 0 === fr;
+    }
+    return !0;
+  }
   function xDroppedFrames() {
     if (!xe) return -1;
     try {
@@ -13139,13 +13584,42 @@
           }, 9e3)));
     }
   }
+  /* v3.1.116 — Si Modo Fluido se detiene, el motivo queda VISIBLE en pantalla
+     (no sólo en Diagnóstico). Así el espectador puede reportar la causa exacta
+     sin buscar en menús: motivo, contenedor y medidas del último intento. */
+  function xShowSmoothExitHint() {
+    try {
+      if (!xSmoothExit) return;
+      Le || (Le = t("player-mode-hint"));
+      if (!Le) return;
+      var sub =
+        Ka(xSmoothExit.reason) +
+        " · " +
+        (xSmoothExit.container || "-") +
+        " · " +
+        (xSmoothExit.width || 0) +
+        "px · cuadros " +
+        (xSmoothExit.frames < 0 ? "no informa" : xSmoothExit.frames) +
+        " · video " +
+        (xSmoothExit.bytes < 0 ? "no informa" : xSmoothExit.bytes) +
+        " B";
+      (Le.textContent = "",
+        Le.appendChild(e("span", "pmh-title", "Modo Fluido se detuvo")),
+        Le.appendChild(e("span", "pmh-sub", sub)),
+        Le.classList.add("is-active"),
+        Wr && clearTimeout(Wr),
+        (Wr = setTimeout(function () {
+          ((Wr = null), Le && Le.classList.remove("is-active"));
+        }, 15e3)));
+    } catch (err) {}
+  }
   function Gr(e, t) {
     if (xe && e) {
       var a = !!(t = t || {}).nativeHls;
       /* Marca de arranque para medir cuánto tarda el primer cuadro. */
       try {
         var ptT = window.__xuperTiming || (window.__xuperTiming = {});
-        ((ptT.playT0 = Date.now()), (ptT.firstFrameMs = -1));
+        ((ptT.playT0 = Date.now()), (ptT.firstFrameMs = -1), (ptT.hadVideo = -1));
       } catch (e) { }
       (zr(!!kr(e)), (wr = !1), (gr = e));
       "live" === X.playerMode && resetLiveLatencyGuard();
@@ -13155,34 +13629,103 @@
         var n = /[?&]start=(\d+)/.exec(e);
         ((Cr = n ? parseInt(n[1], 10) : 0),
           (function (e) {
-            /* El vigilante anti-pantalla-negra se rearma por título. Antes solo
-               disparaba una vez por sesión: el segundo intento en Modo Fluido
-               se quedaba en "Conectando" indefinidamente. */
+            /* El vigilante anti-pantalla-negra se arma en CADA carga del relay,
+               no una vez por título. En webOS 22 se reportó el caso: el primer
+               intento caía a Normal (xr = true), Normal no daba imagen y el
+               rescate automático volvía a Modo Fluido, pero sin vigilante la
+               pantalla quedaba negra para siempre ("no avanza ni nada"). */
             var wkey =
               String((X.playerItem && X.playerItem.id) || "") +
               "|" +
               String((X.playerEpisode && X.playerEpisode.id) || "");
-            wkey !== xrKey && ((xrKey = wkey), (xr = !1));
+            wkey !== xrKey &&
+              ((xrKey = wkey),
+              (xr = !1),
+              /* Nuevo título: se descartan los reintentos por audio-sin-imagen
+                 del título anterior. */
+              (X.forceAvc = !1),
+              (X.relayTs = !1),
+              (smoothTsRetryKey = ""),
+              (smoothSeekRetryKey = ""),
+              (X.__xvManualQuiet = !1),
+              (xvNoVideoTry = 0));
+            /* v3.1.117 — Un seek reinicia el relay con ?start= y ffmpeg
+               tarda bastante más que un arranque limpio (input seek + CDN
+               lento). El presupuesto real del relay es de 28 s, así que dar
+               15 s al arranque de un seek garantizaba la caída a Normal. */
+            var wdMs = Cr > 0 ? 3e4 : 15e3,
+              wdSeek = Cr > 0 ? Cr : 0;
             (Lr(),
               kr(e) &&
-              !xr &&
               (Sr = setTimeout(function () {
-                ((Sr = null),
-                  !xe ||
-                  xe.readyState >= 2 ||
-                  (console.warn(
-                    "[relay] Watchdog: Modo Fluido no arrancó en 15 s, volviendo a Modo Normal..."
+                Sr = null;
+                if (!xe || "player" !== X.screen || gr !== e || xe.readyState >= 2)
+                  return;
+                /* En TVs legacy (webOS 1/2/3) Modo Normal no puede saltar
+                   dentro de un MPEG-TS progresivo: bajar ahí reiniciaba la
+                   película desde 0. Se reintenta el relay una sola vez en la
+                   MISMA posición antes de abandonar Modo Fluido. */
+                if (wdSeek > 0 && xIsLegacyTv()) {
+                  var seekKey = wkey + "|" + wdSeek;
+                  if (smoothSeekRetryKey !== seekKey) {
+                    smoothSeekRetryKey = seekKey;
+                    xSmoothExit = {
+                      reason: "timeout_seek_retry",
+                      container: X.relayTs ? "ts" : "mp4",
+                      width: xe ? xe.videoWidth || 0 : 0,
+                      frames: xDecodedFrames(),
+                      bytes: xVideoDecodedBytes(),
+                      at: Date.now(),
+                    };
+                    console.warn(
+                      "[relay] Watchdog: el seek a " +
+                        wdSeek +
+                        " s no arrancó en " +
+                        wdMs / 1e3 +
+                        " s; reintentando el relay en la misma posición..."
+                    );
+                    jr("Reintentando en la posición pedida…");
+                    sr();
+                    return;
+                  }
+                }
+                (console.warn(
+                  "[relay] Watchdog: Modo Fluido no arrancó en " +
+                    wdMs / 1e3 +
+                    " s, volviendo a Modo Normal..."
+                ),
+                  (xr = !0),
+                  (xSmoothExit = {
+                    reason: wdSeek > 0 ? "timeout_30s_seek" : "timeout_15s",
+                    container: X.relayTs ? "ts" : "mp4",
+                    width: xe ? xe.videoWidth || 0 : 0,
+                    frames: xDecodedFrames(),
+                    bytes: xVideoDecodedBytes(),
+                    at: Date.now(),
+                  }),
+                  /* v3.1.112 — Si el espectador eligió Modo Fluido a mano,
+                     esta caída es SOLO para esta reproducción: no se guarda
+                     Normal ni se bloquea el automático. Su elección queda
+                     guardada y el próximo arranque vuelve a intentarlo. */
+                  "manual" !== xSmoothReason && xMarkSmoothAutoFailed(),
+                  (X.streamMode = "normal"),
+                  "manual" !== xSmoothReason &&
+                  xRememberTitleMode(X.playerItem, !1),
+                  /* No rebotar Normal → Fluido para este título: ya se
+                     comprobó que el relay no arranca aquí. La clave debe ser
+                     la misma que usa el rescate de "Normal sin imagen", o el
+                     rebote se repetiría en bucle cada 15 s. */
+                  (wn =
+                    (Ln(X.playerItem) || Sn(X.playerItem) || "") +
+                    "|no_video"),
+                  jr(
+                    "manual" === xSmoothReason
+                      ? "Modo Fluido no respondió; volviendo a Normal (tu elección queda guardada)."
+                      : "Modo Fluido no respondió, usando Modo Normal…"
                   ),
-                    (xr = !0),
-                    (X.streamMode = "normal"),
-                    xRememberTitleMode(X.playerItem, !1),
-                    /* No rebotar Normal → Fluido para este título: ya se
-                       comprobó que el relay no arranca aquí. */
-                    (wn =
-                      Ln(X.playerItem) || Sn(X.playerItem) || wn),
-                    jr("Modo Fluido no respondió, usando Modo Normal…"),
-                    sr()));
-              }, 15e3)));
+                  xShowSmoothExitHint(),
+                  sr());
+              }, wdMs)));
           })(e));
       } else ((br = ""), (Cr = 0), Lr());
       (jr("Conectando con el vídeo…"), (X.streamError = ""));
@@ -13220,11 +13763,15 @@
             }, 0)
           );
         }
-        /* Error 2 (MEDIA_ERR_NETWORK) en VOD: es transitorio. Antes de degradar
-           el motor a Modo Fluido, se reabre una vez la MISMA fuente con un
-           token nuevo (lo que el espectador hacía alternando modos a mano).
-           Sólo si eso también falla entra la cadena de copia/Fluido. */
-        if (2 === t && "vod" === X.playerMode && X.playerItem) {
+        /* Error 2 (MEDIA_ERR_NETWORK) o error 4 (MEDIA_ERR_SRC_NOT_SUPPORTED) en
+           VOD Normal: puede ser un corte transitorio del segmento/CDN tras unos
+           segundos. Antes de degradar o rendirse, se reabre una vez la MISMA
+           fuente con un token nuevo (retomando la posición actual en sr()). */
+        if (
+          (2 === t || (4 === t && "normal" === X.streamMode)) &&
+          "vod" === X.playerMode &&
+          X.playerItem
+        ) {
           var netKey =
             (Ln(X.playerItem) || Sn(X.playerItem) || "") +
             "|" +
@@ -13235,7 +13782,9 @@
           }
           if (vodNetRetries < 1) {
             vodNetRetries++;
-            console.warn("[xuper-vod] error 2 de red; reabriendo la misma fuente");
+            console.warn(
+              "[xuper-vod] error " + t + "; reabriendo la misma fuente"
+            );
             jr("Reconectando vídeo…");
             setTimeout(function () {
               "vod" === X.playerMode && X.playerItem && sr();
@@ -13258,13 +13807,84 @@
               (Ln(sfItem) || Sn(sfItem) || "") +
               "|" +
               String((X.playerEpisode && X.playerEpisode.id) || "");
-          if (smoothFallbackKey !== sfKey)
+          /* v3.1.117 — En TVs legacy un error durante un seek no se resuelve
+             probando el otro contenedor ni Modo Normal: el demuxer nativo no
+             puede saltar dentro del MPEG-TS y la película volvía al minuto 0.
+             Se reabre el relay una vez en la MISMA posición pedida. */
+          if (Cr > 0 && xIsLegacyTv()) {
+            var seekErrKey = sfKey + "|" + Cr;
+            if (smoothSeekRetryKey !== seekErrKey) {
+              smoothSeekRetryKey = seekErrKey;
+              xSmoothExit = {
+                reason: "error_" + t + " (reintento en la posición)",
+                container: X.relayTs ? "ts" : "mp4",
+                width: xe ? xe.videoWidth || 0 : 0,
+                frames: xDecodedFrames(),
+                bytes: xVideoDecodedBytes(),
+                at: Date.now(),
+              };
+              Lr();
+              jr("Reintentando en la posición pedida…");
+              setTimeout(function () {
+                "vod" === X.playerMode &&
+                  X.playerItem === sfItem &&
+                  ("smooth" === X.streamMode || "relay" === X.streamMode) &&
+                  sr();
+              }, 0);
+              return;
+            }
+          }
+          if (smoothTsRetryKey !== sfKey) {
+            smoothTsRetryKey = sfKey;
+            /* v3.1.116 — Reintento SIMÉTRICO de contenedor. Antes sólo se
+               probaba MPEG-TS cuando el primer intento era fMP4, así que en
+               webOS 4+ (donde ahora se arranca en TS) no había reintento
+               posible y el primer error caía directo a Normal. Ahora, ante un
+               error del decodificador, se reabre el MISMO relay en el otro
+               contenedor una sola vez por título antes de abandonar el modo. */
+            var wasTs = !!X.relayTs;
+            X.relayTs = !wasTs;
+            X.forceAvc = !1;
+            X.__xvNoVideoClock = void 0;
+            xSmoothExit = {
+              reason: "error_" + t + " (reintento contenedor)",
+              container: wasTs ? "ts" : "mp4",
+              width: xe ? xe.videoWidth || 0 : 0,
+              frames: xDecodedFrames(),
+              bytes: xVideoDecodedBytes(),
+              at: Date.now(),
+            };
+            Lr();
+            jr(
+              wasTs
+                ? "Probando Modo Fluido en fMP4…"
+                : "Probando Modo Fluido en otro formato…"
+            );
+            setTimeout(function () {
+              "vod" === X.playerMode &&
+                X.playerItem === sfItem &&
+                ("smooth" === X.streamMode || "relay" === X.streamMode) &&
+                sr();
+            }, 0);
+            return;
+          }
+          if (smoothFallbackKey !== sfKey) {
+            smoothFallbackKey = sfKey;
+            xSmoothExit = {
+              reason: "error_" + t,
+              container: X.relayTs ? "ts" : "mp4",
+              width: xe ? xe.videoWidth || 0 : 0,
+              frames: xDecodedFrames(),
+              bytes: xVideoDecodedBytes(),
+              at: Date.now(),
+            };
             return (
-              (smoothFallbackKey = sfKey),
+              xMarkSmoothAutoFailed(),
               (wn = Ln(sfItem) || Sn(sfItem) || wn),
               (X.streamMode = "normal"),
               xRememberTitleMode(sfItem, !1),
               Lr(),
+              xShowSmoothExitHint(),
               jr("Modo Fluido no pudo abrir el vídeo; volviendo a Modo Normal…"),
               void setTimeout(function () {
                 "vod" === X.playerMode &&
@@ -13273,6 +13893,7 @@
                   sr();
               }, 0)
             );
+          }
         }
         if (
           4 === t &&
@@ -13309,9 +13930,10 @@
         ) {
           var n = X.playerItem,
             r = Ln(n) || Sn(n);
-          if (wn !== r)
+          if (xSmoothAutoAllowed() && wn !== r)
             return (
               (wn = r),
+              (xSmoothReason = "auto_error"),
               (X.streamMode = "smooth"),
               jr("Reintentando película en modo compatible…"),
               void setTimeout(function () {
@@ -13330,7 +13952,14 @@
         )
           return;
         ((X.streamError =
-          "No se pudo abrir el stream (código " + (t || "error") + ")"),
+          "No se pudo abrir el stream (código " +
+          (t || "error") +
+          ")" +
+          ("vod" === X.playerMode &&
+            "normal" === X.streamMode &&
+            !xSmoothAutoAllowed()
+            ? " — Prueba Modo Fluido"
+            : "")),
           xe.classList.remove("is-active"),
           Te && (Te.style.display = "block"),
           jr(X.streamError));
@@ -13394,6 +14023,13 @@
           "vod" === X.playerMode && Qn();
         }),
         (xe.ontimeupdate = function () {
+          /* Marca si este stream llegó a mostrar al menos un cuadro de vídeo.
+             Sirve para no confundir un arranque lento de capítulo (audio antes
+             que la primera imagen) con una pista de vídeo realmente rota. */
+          try {
+            xe.videoWidth > 0 &&
+              ((window.__xuperTiming || (window.__xuperTiming = {})).hadVideo = 1);
+          } catch (e) { }
           if (
             ("live" === X.playerMode &&
               (function () {
@@ -13479,11 +14115,28 @@
                     !xe.paused &&
                     (xe.currentTime || 0) >= 3.5 &&
                     xe.videoWidth === 0 &&
+                    /* No confundir el arranque de un capítulo nuevo (audio
+                       antes que la primera imagen) con una pista de vídeo rota:
+                       sólo se rescata si este stream NUNCA mostró vídeo y ya
+                       pasó el margen de arranque (7 s) desde que cargó la
+                       fuente. Así cambiar de episodio no salta a Modo Fluido. */
+                    (function () {
+                      try {
+                        var _vt = window.__xuperTiming;
+                        if (_vt && _vt.hadVideo === 1) return !1;
+                        if (_vt && _vt.playT0 && Date.now() - _vt.playT0 < 7e3)
+                          return !1;
+                      } catch (e) {
+                        return !0;
+                      }
+                      return !0;
+                    })() &&
                     X.playerItem
                   ) {
                     var noVideoKey = (Ln(X.playerItem) || Sn(X.playerItem)) + "|no_video";
-                    if (wn !== noVideoKey) {
+                    if (xSmoothAutoAllowed() && wn !== noVideoKey) {
                       wn = noVideoKey;
+                      xSmoothReason = "auto_novideo";
                       X.streamMode = "smooth";
                       Lr();
                       jr("Optimizando imagen con Modo Fluido…");
@@ -13495,27 +14148,127 @@
                       return;
                     }
                   }
-                  /* Watchdog de pantalla negra en Modo Fluido:
-                     Si lleva >= 3.5 s reproduciéndose pero videoWidth === 0, reinicia el relay
-                     en el segundo actual para solicitar un IDR keyframe fresco. */
+                  /* Modo Fluido con solo audio (pantalla negra): en webOS 22/4+,
+                     el fMP4 puede informar videoWidth > 0 desde el header moov
+                     pero decodificar 0 cuadros (ej. HEVC sin tag hvc1). Por eso
+                     se comprueba tanto !xe.videoWidth como xDecodedFrames() === 0.
+                     En webOS 4+ se salta directo a MPEG-TS (X.relayTs = true),
+                     que Starfish demuxa de forma nativa sin necesitar hvc1. */
                   if (
                     "player" === X.screen &&
                     "vod" === X.playerMode &&
                     ("smooth" === X.streamMode || "relay" === X.streamMode) &&
-                    br &&
+                    !X.episodeSwitchTimer &&
                     xe &&
                     !xe.paused &&
-                    (xe.currentTime || 0) >= 3.5 &&
-                    xe.videoWidth === 0 &&
-                    X.playerItem
+                    !xe.ended &&
+                    !X.streamError &&
+                    (xe.readyState || 0) >= 2 &&
+                    xSmoothHasNoImage() &&
+                    (xe.currentTime || 0) > 2
                   ) {
-                    var smoothNoVideoKey = (Ln(X.playerItem) || Sn(X.playerItem)) + "|smooth_no_video";
-                    if (wn !== smoothNoVideoKey) {
-                      wn = smoothNoVideoKey;
-                      var curAt = Math.max(0, Math.floor(Cr + (xe.currentTime || 0)));
-                      console.log("[xuper-smooth] audio sin video en Modo Fluido, reiniciando en " + curAt);
-                      jr("Sincronizando imagen…");
-                      Gr(br + "?start=" + curAt);
+                    var nvKey =
+                      (Ln(X.playerItem) || Sn(X.playerItem) || "") +
+                      "|" +
+                      String((X.playerEpisode && X.playerEpisode.id) || "");
+                    if (nvKey !== xvNoVideoKey)
+                      ((xvNoVideoKey = nvKey),
+                        (xvNoVideoTry = 0),
+                        (X.forceAvc = !1),
+                        (X.relayTs = !1),
+                        (X.__xvManualQuiet = !1),
+                        (X.__xvNoVideoClock = void 0));
+                    var nvNow = Date.now();
+                    var nvClock = xe.currentTime || 0;
+                    /* v3.1.112 — No se declara "sin imagen" con una sola
+                       muestra: primero se anota el reloj y sólo se actúa si,
+                       tras 10 s, el tiempo de reproducción avanzó al menos
+                       2 s (el audio avanza de verdad). Así el arranque lento
+                       del relay no expulsa al espectador de Modo Fluido. */
+                    if (void 0 === X.__xvNoVideoClock) {
+                      X.__xvNoVideoClock = nvClock;
+                      X.__xvNoVideoAt = nvNow;
+                    } else if (
+                      nvNow > (X.__xvNoVideoAt || 0) + 1e4 &&
+                      nvClock > X.__xvNoVideoClock + 2
+                    ) {
+                      X.__xvNoVideoAt = nvNow;
+                      X.__xvNoVideoClock = nvClock;
+                      /* v3.1.123 — Elección MANUAL: no se toca NADA. En varias
+                         TVs `videoWidth`/`videoHeight` y el buffer son correctos
+                         (1280x720, 29 s, readyState 4) mientras
+                         webkitDecodedFrameCount y webkitVideoDecodedByteCount
+                         siguen en 0 aunque la imagen se vea perfecta. No existe
+                         API en webOS que los distinga de una pista solo-audio,
+                         así que cualquier reacción automática es una apuesta:
+                         en 3.1.122 el reintento de contenedor disparaba sobre
+                         una reproducción sana y la dejaba en "Conectando" con
+                         readyState 0. Regla definitiva: si el modo lo eligió el
+                         espectador, los contadores no deciden nada. Una
+                         pantalla realmente negra se ve, y el espectador vuelve
+                         a Normal desde el menú. La única red de seguridad es el
+                         watchdog de arranque (readyState < 2 en 15 s). */
+                      if ("manual" === xSmoothReason) {
+                        X.__xvNoVideoAt = nvNow;
+                        X.__xvNoVideoClock = nvClock;
+                        if (!X.__xvManualQuiet) {
+                          X.__xvManualQuiet = !0;
+                          console.warn(
+                            "[xuper-vod] contadores de video en 0 con Modo Fluido elegido a mano; se mantiene la reproduccion sin recargar"
+                          );
+                        }
+                        return;
+                      }
+                      if (0 === xvNoVideoTry && xIsLegacyTv()) {
+                        xvNoVideoTry = 1;
+                        X.forceAvc = !0;
+                        X.__xvNoVideoClock = void 0;
+                        console.warn(
+                          "[xuper-vod] Modo Fluido solo audio; reintentando en H.264"
+                        );
+                        jr("Probando otra pista de vídeo…");
+                        sr();
+                        return;
+                      }
+                      if (xvNoVideoTry < 2) {
+                        xvNoVideoTry = 2;
+                        /* v3.1.116 — Probar el OTRO contenedor. Antes se
+                           forzaba TS, que ya es el contenedor por defecto en
+                           webOS 4+: el reintento repetía la misma fuente. */
+                        X.relayTs = !X.relayTs;
+                        X.__xvNoVideoClock = void 0;
+                        console.warn(
+                          "[xuper-vod] Modo Fluido solo audio; reintentando en " +
+                          (X.relayTs ? "MPEG-TS" : "fMP4")
+                        );
+                        jr("Probando otro formato de vídeo…");
+                        sr();
+                        return;
+                      }
+                      xvNoVideoTry = 3;
+                      var nvContainer = X.relayTs ? "ts" : "mp4";
+                      X.forceAvc = !1;
+                      xSmoothExit = {
+                        reason: "sin_imagen",
+                        container: nvContainer,
+                        width: xe ? xe.videoWidth || 0 : 0,
+                        frames: xDecodedFrames(),
+                        bytes: xVideoDecodedBytes(),
+                        at: Date.now(),
+                      };
+                      X.relayTs = !1;
+                      X.streamMode = "normal";
+                      xr = !0;
+                      /* El modo manual ya salió arriba con return: estas
+                         guardas se conservan para que una elección manual no
+                         marque fallo automático ni guarde Normal jamás. */
+                      "manual" !== xSmoothReason && xMarkSmoothAutoFailed();
+                      "manual" !== xSmoothReason &&
+                        xRememberTitleMode(X.playerItem, !1);
+                      Lr();
+                      xShowSmoothExitHint();
+                      jr("Modo Fluido no mostró imagen; usando Modo Normal…");
+                      sr();
                       return;
                     }
                   }
@@ -13560,7 +14313,7 @@
                           stDelta >= 45 &&
                           (xe.currentTime || 0) > 20 &&
                           stNow > vodStutterCooldown &&
-                          vodStutterFixes < 2
+                          vodStutterFixes < 6
                         ) {
                           vodStutterFixes++;
                           vodStutterCooldown = stNow + 6e4;
@@ -13581,6 +14334,81 @@
                           return;
                         }
                       }
+                    }
+                  }
+                  /* (El rescate de audio sin imagen se movió arriba para correr
+                     antes del detector de tirones y cubrir 0 cuadros decodificados.) */
+                  /* Detector de CONGELAMIENTO del decodificador nativo (VOD):
+                     con red y buffer sanos, si currentTime no avanza en 4 s la
+                     imagen se trabó. Se reabre el stream en la posición actual
+                     (lo mismo que hacía el usuario a mano). No depende del
+                     contador de cuadros descartados, que en algunas TVs no se
+                     informa. Máx. 6 rescates por título, 90 s entre cada uno, y
+                     nunca durante pausa, seek o cambio de capítulo. */
+                  if (
+                    "player" === X.screen &&
+                    "vod" === X.playerMode &&
+                    !X.episodeSwitchTimer &&
+                    xe &&
+                    !xe.paused &&
+                    !xe.ended &&
+                    !X.streamError
+                  ) {
+                    var fzKey =
+                      (Ln(X.playerItem) || Sn(X.playerItem) || "") +
+                      "|" +
+                      String((X.playerEpisode && X.playerEpisode.id) || "");
+                    if (fzKey !== vodFreezeKey) {
+                      vodFreezeKey = fzKey;
+                      vodFreezeTime = -1;
+                      vodFreezeAt = 0;
+                      vodFreezeFixes = 0;
+                      vodFreezeCooldown = 0;
+                    }
+                    var fzNow = Date.now(),
+                      fzCur = xe.currentTime || 0,
+                      fzAhead = 0;
+                    try {
+                      var fzB = xe.buffered;
+                      if (fzB)
+                        for (var fzI = 0; fzI < fzB.length; fzI++)
+                          if (
+                            fzB.start(fzI) <= fzCur + 0.5 &&
+                            fzB.end(fzI) > fzCur
+                          ) {
+                            fzAhead = fzB.end(fzI) - fzCur;
+                            break;
+                          }
+                    } catch (e) { }
+                    if ((xe.readyState || 0) >= 2 && fzAhead > 1) {
+                      if (
+                        vodFreezeTime < 0 ||
+                        Math.abs(fzCur - vodFreezeTime) > 0.3
+                      ) {
+                        vodFreezeTime = fzCur;
+                        vodFreezeAt = fzNow;
+                      } else if (
+                        fzNow - vodFreezeAt >= 4e3 &&
+                        fzNow > vodFreezeCooldown &&
+                        vodFreezeFixes < 6
+                      ) {
+                        vodFreezeFixes++;
+                        vodFreezeCooldown = fzNow + 9e4;
+                        vodFreezeTime = -1;
+                        console.warn(
+                          "[xuper-vod] congelamiento del decodificador en " +
+                            Math.floor(fzCur) +
+                            "s (buffer " +
+                            fzAhead.toFixed(1) +
+                            "s); reabriendo"
+                        );
+                        jr("Recuperando fluidez…");
+                        sr();
+                        return;
+                      }
+                    } else {
+                      vodFreezeTime = -1;
+                      vodFreezeAt = 0;
                     }
                   }
                   /* Auto-avance de respaldo: en Modo Fluido el relay entrega
@@ -13754,7 +14582,7 @@
         panelUhd = !1;
       }
       ((i.quality = curQuality),
-        (i.hevc = xHevcCapable()),
+        (i.hevc = X.forceAvc ? !1 : xHevcCapable()),
         (i.uhd = panelUhd));
       var r = X.playerEpisode,
         o = (r && r.id) || (e && e.id) || "",
@@ -13784,6 +14612,24 @@
           (window.__xuperTiming || (window.__xuperTiming = {})).resolveMs =
             Date.now() - ptT0;
         } catch (e) { }
+        /* Servicio: los fallos llegan como {returnValue:false, errorText}.
+           Antes se descartaba ese texto y solo se veía "no respondió", sin
+           forma de saber la causa real en la TV. */
+        var svcError = String(
+          (n && !1 === n.returnValue && n.errorText) ||
+          (resErr && (resErr.message || resErr)) ||
+          ""
+        );
+        xLastResolve = {
+          at: Date.now(),
+          mode: String(i.playbackMode || "normal"),
+          relay: !!i.forceRelay,
+          container: String(i.container || ""),
+          reason: String(xSmoothReason || ""),
+          retry: !!i._retryNormal,
+          ok: !(resErr || !n || !1 === n.returnValue),
+          error: svcError,
+        };
         /* Como XuperMH: si Modo Fluido no se puede resolver, reintenta una vez
            por el camino Normal en lugar de dejar al espectador sin vídeo. */
         if (
@@ -13794,13 +14640,21 @@
           i._retryNormal = !0;
           i.forceRelay = !1;
           i.playbackMode = "normal";
+          /* La app no puede seguir mostrando "Modo Fluido" mientras reproduce
+             por el camino Normal: se guarda Normal para este título y se
+             bloquean las reactivaciones automáticas. */
+          try {
+            setTitleMode(e, !1);
+            xMarkSmoothAutoFailed();
+          } catch (e) { }
           jr("Modo Fluido no respondió, usando Modo Normal…");
           return void P("resolve", i, done);
         }
         if (resErr || !n || !1 === n.returnValue)
           return (
             (X.streamError =
-              "No se pudo resolver el título" + (resErr ? ": " + resErr : "")),
+              "No se pudo resolver el título" +
+              (svcError ? ": " + svcError : "")),
             jr(X.streamError),
             t("")
           );
@@ -13826,6 +14680,12 @@
           "vod" === X.playerMode &&
           "smooth" === X.streamMode &&
           xIsLegacyTv() &&
+          /* v3.1.117 — Sólo en el arranque limpio. Si el relay se está
+             reabriendo en una posición buscada (seek o reanudación), bajar a
+             Modo Normal reiniciaba la película desde 0 porque el demuxer
+             nativo legacy no puede saltar dentro de un MPEG-TS progresivo. */
+          !xSmoothSeekRestart &&
+          !(Number(X.resumePosition) > 3) &&
           !Object.prototype.hasOwnProperty.call(Cn, Sn(e)) &&
           /h264|avc/i.test(String(n.codec || n.mime || "")) &&
           !/hevc|265/i.test(String(n.codec || n.mime || ""))
@@ -13869,6 +14729,12 @@
             setResumePosition(0, null);
           }
         }
+        if (xLastResolve)
+          xLastResolve.url = /127\.0\.0\.1:8787\/[st]\//.test(o)
+            ? "relay"
+            : o
+              ? "normal"
+              : "sin url";
         t(o);
       };
       P(i.forceRelay ? "resolveSmooth" : "resolve", i, done);
@@ -14004,10 +14870,6 @@
     liveStallLastTime = -1,
     liveStallStableSince = 0,
     liveWatchSample = 0,
-    liveGuardLastTime = -1,
-    liveGuardLastWall = 0,
-    liveGuardUntil = 0,
-    liveGuardCooldown = 0,
     liveUserPaused = !1,
     vodUserPaused = !1,
     vodPauseTime = 0,
@@ -14030,7 +14892,17 @@
     /* Pide al relay que transcodifique el audio (aresample=async=1) cuando el
        primer rescate no bastó: es el único camino que corrige la deriva de
        PTS en películas largas. Se limpia al cambiar de título. */
-    vodAacForced = !1;
+    vodAacForced = !1,
+    /* Detector de CONGELAMIENTO del decodificador nativo en VOD. Diagnóstico
+       real (LG 43LM6300, 2026-12-06): durante 40 min de película el proxy va
+       perfecto (0 timeouts, latencia estable, memoria plana); lo que falla es el
+       reproductor nativo, que deja de avanzar. Clave del título, última posición
+       muestreada, marca de tiempo, rescates y fin del enfriamiento. */
+    vodFreezeKey = "",
+    vodFreezeTime = -1,
+    vodFreezeAt = 0,
+    vodFreezeFixes = 0,
+    vodFreezeCooldown = 0;
   /* Registro de eventos de TV en vivo: se envía al servicio (método liveLog)
      para que el diagnóstico diga si el corte fue de red o del reproductor. */
   function logLive(ev) {
@@ -14068,17 +14940,7 @@
      en webOS forzar currentTime en un flujo en vivo destruye el demuxer y causa
      MEDIA_ERR_DECODE (err=3). */
   function resetLiveLatencyGuard() {
-    ((liveGuardLastTime = -1),
-      (liveGuardLastWall = 0),
-      (liveWatchSample = 0),
-      (liveUserPaused = !1));
-  }
-  function isLive247Channel() {
-    var ch = F[X.channel];
-    return !!(ch && /24[\s\/-]?7/i.test(String(ch.name || "")));
-  }
-  function liveLatencyGuard(cur) {
-    return;
+    ((liveWatchSample = 0), (liveUserPaused = !1));
   }
   /* Recuperación de TV en vivo ante error del reproductor nativo.
      No hace seek ni toca currentTime: pide un token nuevo al servicio y
